@@ -136,7 +136,7 @@ export const listCatalogListings = readTool({
   name: 'list_catalog_listings',
   description:
     'List the deploy-wizard product cards for one category: the same tiles the console shows on the "create" screen, each with sku, display name, tier, pricing, specs, and available regions. Use to browse "what can I deploy in this category?" and to grab a sku to pass on to get_product_details.' +
-    " A legacy VPS card (category server) whose plan can install one-click apps also carries apps: [{name, label, slug, minVcpu, minRamMb, minDiskGb, login?}]; name is what to send as app to deploy_service and check_order, on a card whose specs meet the app's minimums. login is the app's admin sign-in: {email} means the account email, root means a page on the server that takes the server's root password, and no login (e.g. Docker) means there is no app login: use SSH as root.",
+    " A legacy VPS card (category server) whose plan can install one-click apps also carries apps: [{name, label, slug, minVcpu, minRamMb, minDiskGb, login?}]; name is what to send as app to deploy_service and check_order, on a card whose specs meet the app's minimums (minRamMb is in MB while the card's specs.ram_gb is in GB). login is the username to sign in with (for example admin), with two special values: {email} means the email of the account that orders, and root means the app has no login of its own: a page on the server takes the server's root password. No login (e.g. Docker) means there is no app login: use SSH as root.",
   inputSchema: {
     type: 'object',
     properties: {
