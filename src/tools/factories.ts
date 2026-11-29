@@ -317,6 +317,19 @@ export interface WriteToolOptions<S extends z.ZodTypeAny> {
    * undefined to keep the default `[CODE] message`.
    */
   describeApiError?: (e: APIError) => string | undefined;
+  /**
+   * A check that runs after validation and the confirm gate, before the tool's
+   * request (it may make its own read calls). Return a message to refuse with
+   * an error result, in which case the tool's request is never sent.
+   */
+  beforeRequest?: (client: RareCloudClient, args: z.infer<S>) => Promise<string | undefined>;
+  /**
+   * Inspect a successful answer. Return a message to mark the result as an
+   * error: the message goes first, the answer itself follows unchanged.
+   */
+  checkResponse?: (args: z.infer<S>, data: unknown) => string | undefined;
+  /** Tool-specific replay note; return undefined to keep the standard one. */
+  describeReplay?: (args: z.infer<S>, info: ReplayInfo) => string | undefined;
 }
 
 export function writeTool<S extends z.ZodTypeAny>(
@@ -395,6 +408,13 @@ export function writeTool<S extends z.ZodTypeAny>(
           return errorResult(refusalMessage(opts.name, gated));
         }
 
+        // 2b. Tool-specific pre-request check (after the gate, so a refused
+        //     confirm still makes zero calls).
+        if (opts.beforeRequest) {
+          const refusal = await opts.beforeRequest(client, parsed.data);
+          if (refusal !== undefined) return errorResult(refusal);
+        }
+
         // 3. Build path/body. encodeSegment throws on a traversal token → caught
         //    below → errorResult, so NO request goes out for a bad segment.
         const path = opts.buildPath(parsed.data);
@@ -413,9 +433,14 @@ export function writeTool<S extends z.ZodTypeAny>(
                 },
               })
             : await callMethod(client, opts.method, path, body, opts.extraHeaders);
-        const result = opts.formatResult ? opts.formatResult(data) : jsonResult(data);
+        let result = opts.formatResult ? opts.formatResult(data) : jsonResult(data);
+        const problem = opts.checkResponse?.(parsed.data, data);
+        if (problem !== undefined) {
+          result = { content: [{ type: 'text', text: `Error: ${problem}` }, ...result.content], isError: true };
+        }
         if (!replay) return result;
-        return { ...result, content: [{ type: 'text', text: replayNote(replay) }, ...result.content] };
+        const note = opts.describeReplay?.(parsed.data, replay) ?? replayNote(replay);
+        return { ...result, content: [{ type: 'text', text: note }, ...result.content] };
       } catch (e) {
         if (e instanceof APIError) return errorResult(opts.describeApiError?.(e) ?? e.message);
         return errorResult((e as Error).message);

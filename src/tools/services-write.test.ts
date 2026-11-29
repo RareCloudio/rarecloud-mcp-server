@@ -41,6 +41,10 @@ function fakeWriteClient(
     return impl(method, path, body);
   };
   const client = {
+    async get(path: string) {
+      calls.push({ method: 'GET', path });
+      return impl('GET', path);
+    },
     post: withBody('POST'),
     put: withBody('PUT'),
     patch: withBody('PATCH'),
@@ -937,6 +941,22 @@ test('check_order: an API error becomes an error result', async () => {
 // --- one-click apps on a legacy VPS: `app` by name (POST /v1/services and /preflight) ---
 
 const APP_ORDER = { category: 'server', productId: 'kvm-vps-2', region: 'frankfurt-de', billingCycle: 'monthly', app: 'nextcloud', rootPassword: 'Secret-pass-123' };
+const LISTINGS_PATH = '/v1/catalog/listings/server';
+const APP_CARD = {
+  sku: 'kvm-vps-2',
+  specs: { vcpus: 2, ram_gb: 4, disk_gb: 80 },
+  apps: [{ name: 'nextcloud', label: 'Nextcloud', slug: 'nextcloud', minVcpu: 2, minRamMb: 2048, minDiskGb: 20, login: 'admin', optionId: '41', valueId: '187' }],
+};
+const APP_RESULT = { serviceId: '9001', hostname: 'nextcloud-5btwmn.rarestack.cloud', appUrl: 'https://nextcloud-5btwmn.rarestack.cloud', appLogin: 'admin' };
+
+/** A fake API: GET answers the catalog cards, POST answers `post`. */
+function appClient(cards: unknown, post: unknown = APP_RESULT) {
+  return fakeWriteClient((m) => (m === 'GET' ? cards : post));
+}
+
+const NOT_BY_NAME =
+  'This RareCloud API does not take `app` by name yet; nothing was ordered. Order the app with ' +
+  "configOptions[optionId]=valueId from the card's apps, or retry after the API is updated.";
 
 test('deploy_service: app is advertised as an optional string of at most 64 characters', () => {
   const p = deployService.inputSchema.properties as Record<string, { type?: string; maxLength?: number; description?: string }>;
@@ -945,25 +965,150 @@ test('deploy_service: app is advertised as an optional string of at most 64 char
   assert.ok(!(deployService.inputSchema.required ?? []).includes('app'));
   assert.equal(deployService.inputSchema.additionalProperties, false);
   const d = p.app.description ?? '';
+  // The contract facts an agent needs; the wording around them may change.
   assert.match(d, /Legacy VPS \(category server\) only/);
-  assert.match(d, /apps\[\]\.name from list_catalog_listings/);
-  assert.match(d, /nextcloud, n8n-pro/);
-  assert.match(d, /label or slug also work/);
-  assert.match(d, /appUrl/);
-  assert.match(d, /no hostname is needed/);
-  assert.match(d, /Ubuntu 24\.04/);
-  assert.match(d, /same Idempotency-Key is a replay/);
-  assert.match(d, /never returns the generated password/);
+  assert.match(d, /apps\[\]\.name/);
+  assert.match(d, /replay never returns/);
   assert.match(d, /INVALID_PARAM \(field app\)/);
-  assert.match(d, /check_order runs the same checks, nothing ordered/);
   assert.ok(!d.includes('—'));
 });
 
-test('deploy_service: app reaches the request body unchanged', async () => {
-  const { client, calls } = fakeWriteClient();
+test('deploy_service: the app description prefers your own rootPassword and says a lost generated one is lost for the app', () => {
+  const d = (deployService.inputSchema.properties as Record<string, { description?: string }>).app.description ?? '';
+  assert.match(d, /Prefer sending your own rootPassword/);
+  assert.match(d, /cannot be recovered for the app's admin account/);
+});
+
+test('deploy_service: app reaches the request body unchanged after the card check', async () => {
+  const { client, calls } = appClient([APP_CARD]);
   const result = await deployService.handler(client, { ...APP_ORDER, app: 'Uptime Kuma', confirm: true });
   assert.equal(result.isError, undefined, textOf(result));
-  assert.deepEqual(calls, [{ method: 'POST', path: '/v1/services', body: { ...APP_ORDER, app: 'Uptime Kuma' } }]);
+  assert.deepEqual(calls, [
+    { method: 'GET', path: LISTINGS_PATH },
+    { method: 'POST', path: '/v1/services', body: { ...APP_ORDER, app: 'Uptime Kuma' } },
+  ]);
+});
+
+test('deploy_service: a plan given as plan, or with the whmcs. prefix, finds its card', async () => {
+  for (const ref of [{ plan: 'kvm-vps-2' }, { productId: 'whmcs.kvm-vps-2' }]) {
+    const { productId: _p, ...rest } = APP_ORDER;
+    const { client, calls } = appClient([APP_CARD]);
+    const result = await deployService.handler(client, { ...rest, ...ref, confirm: true });
+    assert.equal(result.isError, undefined, textOf(result));
+    assert.equal(calls.length, 2);
+  }
+});
+
+test('deploy_service: with app and without confirm, nothing is called (not even the card check)', async () => {
+  const { client, calls } = appClient([APP_CARD]);
+  const result = await deployService.handler(client, { ...APP_ORDER });
+  assert.equal(result.isError, true);
+  assert.deepEqual(calls, []);
+});
+
+test('deploy_service: without app there is no card check', async () => {
+  const { app: _a, ...plain } = APP_ORDER;
+  const { client, calls } = appClient([APP_CARD], { serviceId: '9002' });
+  const result = await deployService.handler(client, { ...plain, confirm: true });
+  assert.equal(result.isError, undefined, textOf(result));
+  assert.deepEqual(calls, [{ method: 'POST', path: '/v1/services', body: plain }]);
+});
+
+test('deploy_service: app on a plan with no server card is refused after one GET, nothing ordered', async () => {
+  const { client, calls } = appClient([{ ...APP_CARD, sku: 'other-plan' }]);
+  const result = await deployService.handler(client, { ...APP_ORDER, confirm: true });
+  assert.equal(result.isError, true);
+  assert.match(textOf(result), /^Error: Plan kvm-vps-2 was not found among the legacy VPS cards/);
+  assert.match(textOf(result), /nothing was ordered/);
+  assert.deepEqual(calls, [{ method: 'GET', path: LISTINGS_PATH }]);
+});
+
+test('deploy_service: app on a card without apps is refused after one GET, nothing ordered', async () => {
+  const { apps: _apps, ...bare } = APP_CARD;
+  for (const card of [bare, { ...bare, apps: [] }]) {
+    const { client, calls } = appClient([card]);
+    const result = await deployService.handler(client, { ...APP_ORDER, confirm: true });
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /^Error: Plan kvm-vps-2 offers no one-click apps; nothing was ordered\./);
+    assert.deepEqual(calls, [{ method: 'GET', path: LISTINGS_PATH }]);
+  }
+});
+
+test('deploy_service: app on a card whose apps carry no name (an API that does not take app yet) is refused after one GET', async () => {
+  const { name: _n, ...unnamed } = APP_CARD.apps[0];
+  const { client, calls } = appClient([{ ...APP_CARD, apps: [unnamed] }]);
+  const result = await deployService.handler(client, { ...APP_ORDER, confirm: true });
+  assert.equal(result.isError, true);
+  assert.equal(textOf(result), `Error: ${NOT_BY_NAME}`);
+  assert.deepEqual(calls, [{ method: 'GET', path: LISTINGS_PATH }]);
+});
+
+test('deploy_service: a failed card check orders nothing', async () => {
+  const { client, calls } = fakeWriteClient((m) => {
+    if (m === 'GET') throw new APIError({ code: 'BACKEND_UNAVAILABLE', message: 'catalog down' }, { status: 503 });
+    return APP_RESULT;
+  });
+  const result = await deployService.handler(client, { ...APP_ORDER, confirm: true });
+  assert.equal(result.isError, true);
+  assert.match(textOf(result), /catalog down/);
+  assert.match(textOf(result), /nothing was ordered/);
+  assert.deepEqual(calls, [{ method: 'GET', path: LISTINGS_PATH }]);
+});
+
+test('deploy_service: the tool does not match the app name itself (a name the card does not list still goes to the API)', async () => {
+  const { client, calls } = appClient([APP_CARD]);
+  await deployService.handler(client, { ...APP_ORDER, app: 'not-on-this-plan', confirm: true });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].body, { ...APP_ORDER, app: 'not-on-this-plan' });
+});
+
+test('deploy_service: an order with app that comes back without appUrl is an error: charged without the app', async () => {
+  const { client, calls } = appClient([APP_CARD], { serviceId: '9001', hostname: 'vps.example.com' });
+  const result = await deployService.handler(client, { ...APP_ORDER, confirm: true });
+  assert.equal(result.isError, true);
+  assert.equal(
+    textOf(result),
+    'Error: Service 9001 was ordered and charged WITHOUT the app; do not order again. Tell the user; reinstall or cancel it with their approval.',
+  );
+  // The order result itself still follows, so the agent has the service id and details.
+  assert.match((result.content[1] as { text: string }).text, /"serviceId": "9001"/);
+  assert.equal(calls.length, 2);
+});
+
+test('deploy_service: a generated appPassword comes back in the result, and the description says to give it to the user once', async () => {
+  const { client } = appClient([APP_CARD], { ...APP_RESULT, appPassword: 'Gen3rated-pass-xyz' });
+  const { rootPassword: _r, ...noPassword } = APP_ORDER;
+  const result = await deployService.handler(client, { ...noPassword, confirm: true });
+  assert.equal(result.isError, undefined, textOf(result));
+  assert.match(textOf(result), /"appPassword": "Gen3rated-pass-xyz"/);
+  const d = deployService.description;
+  assert.match(d, /appPassword is the only copy/);
+  assert.match(d, /give it to the user once, together with appUrl and appLogin, and write it nowhere else/);
+  // The app sentence comes before the standard SECURITY sentence and says how they fit together.
+  assert.ok(d.indexOf('appPassword is the only copy') < d.indexOf('SECURITY:'));
+  assert.match(d, /counts as the user explicitly asking/);
+});
+
+test('deploy_service: a replay of an app order that omits appPassword explains what a root password reset does and does not do', async () => {
+  const calls: string[] = [];
+  const client = {
+    async get(path: string) { calls.push(`GET ${path}`); return [APP_CARD]; },
+    async post(path: string, _body: unknown, opts?: { idempotent?: { onReplay?: (i: { secretsOmittedOnReplay: string[] }) => void } }) {
+      calls.push(`POST ${path}`);
+      opts?.idempotent?.onReplay?.({ secretsOmittedOnReplay: ['appPassword'] });
+      return APP_RESULT;
+    },
+  } as unknown as RareCloudClient;
+  const { rootPassword: _r, ...noPassword } = APP_ORDER;
+  const result = await deployService.handler(client, { ...noPassword, confirm: true });
+  assert.equal(result.isError, undefined, textOf(result));
+  const note = textOf(result);
+  assert.match(note, /^Note: idempotent replay/);
+  assert.match(note, /appPassword/);
+  assert.match(note, /does not change the app's admin password/);
+  assert.match(note, /login is root/);
+  assert.ok(!/reset the password/.test(note), note);
+  assert.deepEqual(calls, [`GET ${LISTINGS_PATH}`, 'POST /v1/services']);
 });
 
 test('deploy_service: an app name longer than 64 characters is refused before any request', async () => {
@@ -985,19 +1130,58 @@ test('deploy_service: with app, an unknown property is still refused', async () 
 test('deploy_service: the description explains the app flow and marks appPassword as a secret', () => {
   const d = deployService.description;
   assert.match(d, /hostname, appUrl, appLogin/);
-  assert.match(d, /appPassword/);
   assert.match(d, /get_service/);
   assert.match(d, /app\.status/);
   assert.match(d, /SECURITY: the result contains [^.]*appPassword[^.]*, a live credential\. Treat it as a secret/);
   assert.ok(!d.includes('—'));
 });
 
-test('check_order: app is advertised and reaches the preflight body unchanged', async () => {
+test('deploy_service: rootPassword states the app password rules, printable ASCII only', () => {
+  const d = (deployService.inputSchema.properties as Record<string, { description?: string }>).rootPassword.description ?? '';
+  assert.match(d, /10 to 64 characters/);
+  assert.match(d, /printable ASCII only \(unaccented letters, digits and symbols\)/);
+});
+
+test('check_order: app is advertised and reaches the preflight body unchanged after the card check', async () => {
   assert.deepEqual(checkOrder.inputSchema.properties.app, deployService.inputSchema.properties.app);
-  const { client, calls } = fakeWriteClient(() => ({ allowed: true, reason: 'checked_at_order' }));
+  const { client, calls } = appClient([APP_CARD], { allowed: true, reason: 'checked_at_order' });
   const result = await checkOrder.handler(client, { ...APP_ORDER });
   assert.equal(result.isError, undefined, textOf(result));
-  assert.deepEqual(calls, [{ method: 'POST', path: '/v1/services/preflight', body: APP_ORDER }]);
+  assert.deepEqual(calls, [
+    { method: 'GET', path: LISTINGS_PATH },
+    { method: 'POST', path: '/v1/services/preflight', body: APP_ORDER },
+  ]);
+});
+
+test('check_order: the same card check refuses with no preflight call', async () => {
+  const { apps: _apps, ...bare } = APP_CARD;
+  const { name: _n, ...unnamed } = APP_CARD.apps[0];
+  const cases: Array<[unknown, RegExp]> = [
+    [[{ ...APP_CARD, sku: 'other-plan' }], /^Error: Plan kvm-vps-2 was not found among the legacy VPS cards/],
+    [[bare], /^Error: Plan kvm-vps-2 offers no one-click apps; nothing was ordered\./],
+    [[{ ...APP_CARD, apps: [unnamed] }], /^Error: This RareCloud API does not take `app` by name yet; nothing was ordered\./],
+  ];
+  for (const [cards, msg] of cases) {
+    const { client, calls } = appClient(cards, { allowed: true });
+    const result = await checkOrder.handler(client, { ...APP_ORDER });
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), msg);
+    assert.deepEqual(calls, [{ method: 'GET', path: LISTINGS_PATH }]);
+  }
+});
+
+test('check_order: without app there is no card check', async () => {
+  const { app: _a, ...plain } = APP_ORDER;
+  const { client, calls } = appClient([APP_CARD], { allowed: true });
+  await checkOrder.handler(client, { ...plain });
+  assert.deepEqual(calls, [{ method: 'POST', path: '/v1/services/preflight', body: plain }]);
+});
+
+test('check_order: the description names the app checks it runs and the one it does not', () => {
+  const d = checkOrder.description;
+  assert.match(d, /below the app's minimums/);
+  assert.match(d, /rootPassword the app would refuse/);
+  assert.match(d, /operating system is checked only when the order is placed/);
 });
 
 test('check_order: an app name longer than 64 characters is refused before any request', async () => {
