@@ -134,6 +134,8 @@ const BILLING_CYCLE = [
 
 const SKU_LESS_CATEGORIES = ['cloud-loadbalancer', 'cloud-volume', 'cloud-network'] as const;
 const VOLUME_MAX_GB = 2048;
+// POST /v1/services `app`: a one-click app on a legacy VPS, by name (maxLength 64 in openapi.json).
+const APP_NAME_MAX = 64;
 
 const deployFields = z
   .object({
@@ -166,6 +168,7 @@ const deployFields = z
     configOptions: z.record(z.unknown()).optional(),
     customFields: z.record(z.unknown()).optional(),
     payWith: z.string().optional(),
+    app: z.string().max(APP_NAME_MAX).optional(),
   })
   .strict();
 
@@ -234,7 +237,14 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
   sshKeyId: { type: 'string', description: 'Account SSH key id or name from list_account_ssh_keys.' },
   sshKey: { type: 'string', description: 'Alias for sshKeyId.' },
   sshPublicKey: { type: 'string', description: 'cloud-vm: raw public key injected via cloud-init.' },
-  rootPassword: { type: 'string', description: 'Root password for the new server; a secret, never echoed or logged.' },
+  rootPassword: {
+    type: 'string',
+    description:
+      'Root password for the new server; a secret, never echoed or logged. With app it is also the app\'s first ' +
+      'admin password: 10 to 64 characters with at least one uppercase letter and one digit, no spaces, and none ' +
+      'of the characters & < > " \' \\ or backtick. Without it an app order generates one and returns it once as ' +
+      'appPassword.',
+  },
   k8sVersion: { type: 'string', description: 'cloud-k8s: version from list_kubernetes_versions.' },
   machineType: { type: 'string' },
   workerMin: { type: 'integer' }, workerMax: { type: 'integer' },
@@ -254,6 +264,18 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
   vpcId: { type: 'string', description: 'cloud-vm: private network id from list_networks.' },
   configOptions: { type: 'object' }, customFields: { type: 'object' },
   payWith: { type: 'string' },
+  app: {
+    type: 'string',
+    maxLength: APP_NAME_MAX,
+    description:
+      'Legacy VPS (category server) only: install a one-click app at first boot, by name. Send apps[].name ' +
+      'from list_catalog_listings for that plan (e.g. nextcloud, n8n-pro); the label or slug also work. The ' +
+      'server gets its own name and HTTPS address (appUrl), so no hostname is needed; it installs on the ' +
+      "plan's Ubuntu 24.04. Send your own rootPassword if you may retry: a retry with the same " +
+      'Idempotency-Key is a replay, and a replay never returns the generated password. A name this plan does ' +
+      "not offer is refused with INVALID_PARAM (field app) listing the plan's app names. check_order runs the " +
+      'same checks, nothing ordered.',
+  },
 };
 
 export const deployService: ToolDefinition = writeTool({
@@ -270,6 +292,10 @@ export const deployService: ToolDefinition = writeTool({
     `get_product_details before asking the user to approve. Call check_order first to see whether the ` +
     `order will be accepted. Outbound TCP port 25 is blocked on new cloud VMs (see get_service_smtp); if the account's Private network firewall allows port 25, a cloud-vm deploy answers 409 SMTP_EGRESS_NOT_APPROVED. For a cloud VM deployed without rootPassword, the result includes a one-time ` +
     `consolePassword. ` +
+    `One-click app on a legacy VPS: order category server with \`app\` (see that field). The result carries ` +
+    `hostname, appUrl, appLogin and, only when the order generated the password (no rootPassword sent), ` +
+    `appPassword, shown once. Then poll get_service every 10 to 15 s until app.status is ready, and sign in at ` +
+    `appUrl. If the result has no appUrl, the API did not take the app. ` +
     `For category cloud-loadbalancer the call returns status "provisioning" with serviceId as soon as the ` +
     `load balancer exists; poll get_load_balancer (or get_service) until status is "active".`,
   method: 'POST',
@@ -278,7 +304,7 @@ export const deployService: ToolDefinition = writeTool({
     kind: 'spends',
     reason: "places a real order and provisions billable infrastructure, charged to the account",
   },
-  returnsSecret: "the new server's console/root password",
+  returnsSecret: "the new server's console/root password (consolePassword) or a one-click app's generated appPassword",
   input: deployInput,
   inputSchema: {
     type: 'object',
@@ -305,7 +331,8 @@ export const checkOrder: ToolDefinition = defineReadTool({
     `no_billing_account, overdue_invoice, insufficient_balance. If allowed is false, show the human the ` +
     `message and the addFundsUrl or payInvoiceUrl: an agent cannot pay. checked_at_order means the order ` +
     `is checked by billing only when it is placed (VPS, hosting, proxy, domain). The answer is advice, not ` +
-    `a reservation.`,
+    `a reservation. With \`app\` (a one-click app on a legacy VPS) it refuses an app name the plan does not ` +
+    `offer with the same INVALID_PARAM (field app) as deploy_service.`,
   inputSchema: {
     type: 'object',
     properties: DEPLOY_PROPERTIES,

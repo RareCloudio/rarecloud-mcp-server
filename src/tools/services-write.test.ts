@@ -933,3 +933,77 @@ test('check_order: an API error becomes an error result', async () => {
   assert.equal(result.isError, true);
   assert.equal(textOf(result), 'Error: [FORBIDDEN] services:write scope required');
 });
+
+// --- one-click apps on a legacy VPS: `app` by name (POST /v1/services and /preflight) ---
+
+const APP_ORDER = { category: 'server', productId: 'kvm-vps-2', region: 'frankfurt-de', billingCycle: 'monthly', app: 'nextcloud', rootPassword: 'Secret-pass-123' };
+
+test('deploy_service: app is advertised as an optional string of at most 64 characters', () => {
+  const p = deployService.inputSchema.properties as Record<string, { type?: string; maxLength?: number; description?: string }>;
+  assert.equal(p.app.type, 'string');
+  assert.equal(p.app.maxLength, 64);
+  assert.ok(!(deployService.inputSchema.required ?? []).includes('app'));
+  assert.equal(deployService.inputSchema.additionalProperties, false);
+  const d = p.app.description ?? '';
+  assert.match(d, /Legacy VPS \(category server\) only/);
+  assert.match(d, /apps\[\]\.name from list_catalog_listings/);
+  assert.match(d, /nextcloud, n8n-pro/);
+  assert.match(d, /label or slug also work/);
+  assert.match(d, /appUrl/);
+  assert.match(d, /no hostname is needed/);
+  assert.match(d, /Ubuntu 24\.04/);
+  assert.match(d, /same Idempotency-Key is a replay/);
+  assert.match(d, /never returns the generated password/);
+  assert.match(d, /INVALID_PARAM \(field app\)/);
+  assert.match(d, /check_order runs the same checks, nothing ordered/);
+  assert.ok(!d.includes('—'));
+});
+
+test('deploy_service: app reaches the request body unchanged', async () => {
+  const { client, calls } = fakeWriteClient();
+  const result = await deployService.handler(client, { ...APP_ORDER, app: 'Uptime Kuma', confirm: true });
+  assert.equal(result.isError, undefined, textOf(result));
+  assert.deepEqual(calls, [{ method: 'POST', path: '/v1/services', body: { ...APP_ORDER, app: 'Uptime Kuma' } }]);
+});
+
+test('deploy_service: an app name longer than 64 characters is refused before any request', async () => {
+  const { client, calls } = fakeWriteClient();
+  const result = await deployService.handler(client, { ...APP_ORDER, app: 'x'.repeat(65), confirm: true });
+  assert.equal(result.isError, true);
+  assert.match(textOf(result), /^Error: Invalid input for deploy_service: app:/);
+  assert.deepEqual(calls, []);
+});
+
+test('deploy_service: with app, an unknown property is still refused', async () => {
+  const { client, calls } = fakeWriteClient();
+  const result = await deployService.handler(client, { ...APP_ORDER, appName: 'nextcloud', confirm: true });
+  assert.equal(result.isError, true);
+  assert.match(textOf(result), /^Error: Invalid input for deploy_service:/);
+  assert.deepEqual(calls, []);
+});
+
+test('deploy_service: the description explains the app flow and marks appPassword as a secret', () => {
+  const d = deployService.description;
+  assert.match(d, /hostname, appUrl, appLogin/);
+  assert.match(d, /appPassword/);
+  assert.match(d, /get_service/);
+  assert.match(d, /app\.status/);
+  assert.match(d, /SECURITY: the result contains [^.]*appPassword[^.]*, a live credential\. Treat it as a secret/);
+  assert.ok(!d.includes('—'));
+});
+
+test('check_order: app is advertised and reaches the preflight body unchanged', async () => {
+  assert.deepEqual(checkOrder.inputSchema.properties.app, deployService.inputSchema.properties.app);
+  const { client, calls } = fakeWriteClient(() => ({ allowed: true, reason: 'checked_at_order' }));
+  const result = await checkOrder.handler(client, { ...APP_ORDER });
+  assert.equal(result.isError, undefined, textOf(result));
+  assert.deepEqual(calls, [{ method: 'POST', path: '/v1/services/preflight', body: APP_ORDER }]);
+});
+
+test('check_order: an app name longer than 64 characters is refused before any request', async () => {
+  const { client, calls } = fakeWriteClient();
+  const result = await checkOrder.handler(client, { ...APP_ORDER, app: 'x'.repeat(65) });
+  assert.equal(result.isError, true);
+  assert.match(textOf(result), /^Error: Invalid input for check_order: app:/);
+  assert.deepEqual(calls, []);
+});
