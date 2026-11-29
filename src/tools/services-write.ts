@@ -6,7 +6,8 @@
 import { z } from 'zod';
 import { type ToolDefinition, jsonResult, errorResult } from './types.js';
 import { writeTool, encodeSegment, defineReadTool, formatZodError } from './factories.js';
-import { APIError } from '../client.js';
+import { APIError, type RareCloudClient } from '../client.js';
+import type { ReplayInfo } from '../idempotency.js';
 
 // --- cloud VM tags (the API's api/src/lib/services/vmTags.ts rules) ---------
 // At most 50 tags, each 1 to 60 characters, no `,` `/` or control characters,
@@ -134,6 +135,8 @@ const BILLING_CYCLE = [
 
 const SKU_LESS_CATEGORIES = ['cloud-loadbalancer', 'cloud-volume', 'cloud-network'] as const;
 const VOLUME_MAX_GB = 2048;
+// POST /v1/services `app`: a one-click app on a legacy VPS, by name (maxLength 64 in openapi.json).
+const APP_NAME_MAX = 64;
 
 const deployFields = z
   .object({
@@ -166,6 +169,7 @@ const deployFields = z
     configOptions: z.record(z.unknown()).optional(),
     customFields: z.record(z.unknown()).optional(),
     payWith: z.string().optional(),
+    app: z.string().max(APP_NAME_MAX).optional(),
   })
   .strict();
 
@@ -220,6 +224,86 @@ export const deployInput = deployFields.superRefine((v, ctx) => {
   }
 });
 
+// --- one-click app guard ----------------------------------------------------
+//
+// An API older than `app` by name drops the unknown field without an error, and
+// the order goes through, and is charged, as a plain VPS. Before an order or a
+// preflight that sends `app`, read the plan's card: an API that takes `app` by
+// name lists `apps[].name` on it. The tool never matches the app name itself;
+// the API does that and answers INVALID_PARAM (field app) for a name the plan
+// does not offer.
+
+export const APP_NOT_BY_NAME =
+  'This RareCloud API does not take `app` by name yet; nothing was ordered. Order the app with ' +
+  "configOptions[optionId]=valueId from the card's apps, or retry after the API is updated.";
+
+// The internal backend prefix of a legacy VPS SKU; a card lists the SKU without it.
+const LEGACY_BACKEND_PREFIX = 'whmcs.';
+
+type DeployArgs = z.infer<typeof deployInput>;
+
+/** The refusal for an order or preflight with `app`, or undefined when it may go to the API. */
+async function appGuard(client: RareCloudClient, args: DeployArgs): Promise<string | undefined> {
+  if (args.app === undefined) return undefined;
+  const sku = args.productId ?? args.plan ?? '';
+  let cards: unknown;
+  try {
+    cards = await client.get('/v1/catalog/listings/server');
+  } catch (e) {
+    const why = e instanceof APIError ? e.message : (e as Error).message;
+    return `Could not read the legacy VPS cards to check the plan's apps (${why}); nothing was ordered. Try again later.`;
+  }
+  const want = sku.startsWith(LEGACY_BACKEND_PREFIX) ? sku.slice(LEGACY_BACKEND_PREFIX.length) : sku;
+  const card = (Array.isArray(cards) ? cards : []).find(
+    (c): c is { sku: string; apps?: unknown } =>
+      typeof c === 'object' && c !== null && (c as { sku?: unknown }).sku === want,
+  );
+  if (!card) {
+    return (
+      `Plan ${sku} was not found among the legacy VPS cards (list_catalog_listings, category server); nothing ` +
+      'was ordered. app is for a legacy VPS only: send productId as the sku of a card that lists apps.'
+    );
+  }
+  if (!Array.isArray(card.apps) || card.apps.length === 0) {
+    return (
+      `Plan ${sku} offers no one-click apps; nothing was ordered. Pick a card from list_catalog_listings ` +
+      '(category server) that lists apps.'
+    );
+  }
+  const named = card.apps.some((a) => {
+    const name = typeof a === 'object' && a !== null ? (a as { name?: unknown }).name : undefined;
+    return typeof name === 'string' && name !== '';
+  });
+  return named ? undefined : APP_NOT_BY_NAME;
+}
+
+/** Second line of defence: an order with `app` whose answer has no appUrl was placed without the app. */
+function appMissingFromOrder(args: DeployArgs, data: unknown): string | undefined {
+  if (args.app === undefined) return undefined;
+  const d = (typeof data === 'object' && data !== null ? data : {}) as { appUrl?: unknown; serviceId?: unknown; id?: unknown };
+  if (typeof d.appUrl === 'string' && d.appUrl !== '') return undefined;
+  const id = d.serviceId ?? d.id ?? '(unknown id)';
+  return (
+    `Service ${String(id)} was ordered and charged WITHOUT the app; do not order again. Tell the user; ` +
+    'reinstall or cancel it with their approval.'
+  );
+}
+
+/** The replay note for an app order: what a lost appPassword means for the app's admin account. */
+function appReplayNote(args: DeployArgs, info: ReplayInfo): string | undefined {
+  if (args.app === undefined || !info.secretsOmittedOnReplay.includes('appPassword')) return undefined;
+  return (
+    'Note: idempotent replay. The API answered with the stored result of an earlier identical request with ' +
+    'the same Idempotency-Key; the operation ran once, not again. secretsOmittedOnReplay: ' +
+    `${JSON.stringify(info.secretsOmittedOnReplay)}. appPassword was shown only in the first answer and cannot ` +
+    "be shown again. It was the server's root password and the app's first admin password. Resetting the " +
+    "root password (reset_service_password) gives a new root password but does not change the app's admin " +
+    'password, except for an app whose login is root, which signs in with the current root password. For ' +
+    'any other app, tell the user: its admin password can then be recovered only on the server (SSH as root ' +
+    "with the new root password, then the app's own reset steps) or by reinstalling the server with their approval."
+  );
+}
+
 /** Advertised JSON Schema properties of the deploy body (shared by deploy_service and check_order). */
 export const DEPLOY_PROPERTIES: Record<string, unknown> = {
   category: { type: 'string', enum: [...DEPLOY_CATEGORY], description: 'Product family; inferred from the SKU if omitted. Required for cloud-loadbalancer, cloud-volume and cloud-network, which have no SKU.' },
@@ -234,7 +318,14 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
   sshKeyId: { type: 'string', description: 'Account SSH key id or name from list_account_ssh_keys.' },
   sshKey: { type: 'string', description: 'Alias for sshKeyId.' },
   sshPublicKey: { type: 'string', description: 'cloud-vm: raw public key injected via cloud-init.' },
-  rootPassword: { type: 'string', description: 'Root password for the new server; a secret, never echoed or logged.' },
+  rootPassword: {
+    type: 'string',
+    description:
+      'Root password for the new server; a secret, never echoed or logged. With app it is also the app\'s first ' +
+      'admin password: 10 to 64 characters with at least one uppercase letter and one digit, printable ASCII only ' +
+      '(unaccented letters, digits and symbols), no spaces, and none of the characters & < > " \' \\ or backtick. ' +
+      'Without it an app order generates one and returns it once as appPassword.',
+  },
   k8sVersion: { type: 'string', description: 'cloud-k8s: version from list_kubernetes_versions.' },
   machineType: { type: 'string' },
   workerMin: { type: 'integer' }, workerMax: { type: 'integer' },
@@ -254,6 +345,22 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
   vpcId: { type: 'string', description: 'cloud-vm: private network id from list_networks.' },
   configOptions: { type: 'object' }, customFields: { type: 'object' },
   payWith: { type: 'string' },
+  app: {
+    type: 'string',
+    maxLength: APP_NAME_MAX,
+    description:
+      'Legacy VPS (category server) only: install a one-click app at first boot, by name. Send apps[].name ' +
+      'from list_catalog_listings for that plan (e.g. nextcloud, n8n-pro); the label or slug also work. The ' +
+      'server gets its own name and HTTPS address (appUrl), so no hostname is needed; it installs on the ' +
+      "plan's Ubuntu 24.04. Prefer sending your own rootPassword: generate one that meets its rules and give " +
+      'it to the user once, the same way as appPassword. A retry with the same Idempotency-Key is a replay, a ' +
+      "replay never returns a generated password, and one lost that way cannot be recovered for the app's " +
+      'admin account. A name this plan does not offer is refused with INVALID_PARAM (field app) listing the ' +
+      "plan's app names; a plan below the app's minimums and a rootPassword the app would refuse are refused " +
+      'with INVALID_PARAM too. check_order runs the same checks and orders nothing; the OS is checked only ' +
+      "when the order is placed. Before the order the tool reads the plan's card and refuses, with nothing " +
+      'ordered, when the API does not take app by name yet.',
+  },
 };
 
 export const deployService: ToolDefinition = writeTool({
@@ -270,6 +377,14 @@ export const deployService: ToolDefinition = writeTool({
     `get_product_details before asking the user to approve. Call check_order first to see whether the ` +
     `order will be accepted. Outbound TCP port 25 is blocked on new cloud VMs (see get_service_smtp); if the account's Private network firewall allows port 25, a cloud-vm deploy answers 409 SMTP_EGRESS_NOT_APPROVED. For a cloud VM deployed without rootPassword, the result includes a one-time ` +
     `consolePassword. ` +
+    `One-click app on a legacy VPS: order category server with \`app\` (see that field). The result carries ` +
+    `hostname, appUrl, appLogin and, only when the order generated the password (no rootPassword sent), ` +
+    `appPassword. appPassword is the only copy of the app's admin password (it is also the root password), ` +
+    `it is never returned again, and the user needs it to sign in: give it to the user once, together with ` +
+    `appUrl and appLogin, and write it nowhere else. A request to set up the app counts as the user explicitly ` +
+    `asking for it under the SECURITY sentence below. Then poll get_service every 10 to 15 s until app.status ` +
+    `is ready, and sign in at appUrl. An order with app whose answer has no appUrl comes back as an error ` +
+    `result: the service was ordered without the app. ` +
     `For category cloud-loadbalancer the call returns status "provisioning" with serviceId as soon as the ` +
     `load balancer exists; poll get_load_balancer (or get_service) until status is "active".`,
   method: 'POST',
@@ -278,7 +393,7 @@ export const deployService: ToolDefinition = writeTool({
     kind: 'spends',
     reason: "places a real order and provisions billable infrastructure, charged to the account",
   },
-  returnsSecret: "the new server's console/root password",
+  returnsSecret: "the new server's console/root password (consolePassword) or a one-click app's generated appPassword",
   input: deployInput,
   inputSchema: {
     type: 'object',
@@ -288,6 +403,9 @@ export const deployService: ToolDefinition = writeTool({
   },
   buildPath: () => '/v1/services',
   buildBody: (a) => a, // whole validated body; the API validates per family again
+  beforeRequest: appGuard,
+  checkResponse: appMissingFromOrder,
+  describeReplay: appReplayNote,
 });
 
 // check_order: POST /v1/services/preflight. A POST that changes nothing (the API
@@ -305,7 +423,10 @@ export const checkOrder: ToolDefinition = defineReadTool({
     `no_billing_account, overdue_invoice, insufficient_balance. If allowed is false, show the human the ` +
     `message and the addFundsUrl or payInvoiceUrl: an agent cannot pay. checked_at_order means the order ` +
     `is checked by billing only when it is placed (VPS, hosting, proxy, domain). The answer is advice, not ` +
-    `a reservation.`,
+    `a reservation. With \`app\` (a one-click app on a legacy VPS) it refuses, as deploy_service would, an ` +
+    `app name the plan does not offer (INVALID_PARAM, field app), a plan below the app's minimums and a ` +
+    `rootPassword the app would refuse; the operating system is checked only when the order is placed. It ` +
+    `first reads the plan's card and refuses, with no preflight sent, when the API does not take app by name yet.`,
   inputSchema: {
     type: 'object',
     properties: DEPLOY_PROPERTIES,
@@ -318,6 +439,8 @@ export const checkOrder: ToolDefinition = defineReadTool({
       return errorResult(`Invalid input for check_order: ${formatZodError(parsed.error)}`);
     }
     try {
+      const refusal = await appGuard(client, parsed.data);
+      if (refusal !== undefined) return errorResult(refusal);
       return jsonResult(await client.post('/v1/services/preflight', parsed.data));
     } catch (e) {
       return errorResult(e instanceof APIError ? e.message : (e as Error).message);

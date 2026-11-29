@@ -18,10 +18,10 @@ Exposes **229 tools** wrapping the RareCloud REST API: **114 read tools** (inspe
 | | `list_images` | OS images (Ubuntu / Debian / Rocky) installable on new servers; only deployable images are listed |
 | | `get_product_details` | Order-ready detail for one SKU: cycles + prices, plans, config options |
 | | `list_prepurchase_os_templates` | OS templates selectable at purchase time for a VPS / dedicated SKU |
-| | `list_catalog_listings` | Deploy-wizard product cards for one category (the console "create" tiles) |
+| | `list_catalog_listings` | Deploy-wizard product cards for one category (the console "create" tiles); a legacy VPS card that can install one-click apps lists them in `apps` |
 | | `list_kubernetes_versions` | Managed-Kubernetes (Gardener) versions on offer, newest-supported first |
 | Services | `list_services` | All services in the account: VPS, cloud VMs, proxies, hosting, domains (each with `apiAccess`); a first "partial results" note when some categories could not be loaded |
-| | `get_service` | Full detail for one service: status, network, billing state, usage, `apiAccess`; for a cloud VM also `tags` and `bandwidthUsage` |
+| | `get_service` | Full detail for one service: status, network, billing state, usage, `apiAccess`; for a cloud VM also `tags` and `bandwidthUsage`; for a one-click app VPS also `app` with its URL, login and install `status` |
 | | `get_service_metrics` | CPU / RAM / disk / bandwidth time series for one service |
 | | `list_backups` | Backups for one legacy VPS |
 | | `get_provisioning_state` | Setup state of a pending service (paid? VM exists yet? stuck?) |
@@ -136,7 +136,7 @@ The **Safety** column is each tool's kind (see [Safety model](#safety-model)). *
 | Category | Tool | Safety | Purpose |
 |---|---|---|---|
 | Services | `set_service_hostname` | plain | Rename a service (legacy VPS hostname, or the cloud VM's server name) |
-| | `deploy_service` | **spends** | Deploy (order + provision) a new service: polymorphic across VM / k8s / volume / load-balancer / network / proxy / domain; load balancers, volumes and networks take no SKU; a cloud VM takes an optional `userData` (call `check_order` first; returns a **live secret**) |
+| | `deploy_service` | **spends** | Deploy (order + provision) a new service: polymorphic across VM / k8s / volume / load-balancer / network / proxy / domain; load balancers, volumes and networks take no SKU; a cloud VM takes an optional `userData`; a legacy VPS takes an optional one-click `app` by name, checked against the plan's card first so an API that does not take `app` yet orders nothing (call `check_order` first; returns a **live secret**) |
 | | `destroy_service` | **destructive** | Permanently destroy a service and release its resources (also load balancers, volumes and private networks by id) |
 | | `resize_service` | **spends** | Resize a cloud VM to a new flavor/plan |
 | | `upgrade_service` | **spends** | Create an upgrade order moving a service to a new product/plan |
@@ -270,7 +270,7 @@ Every read tool only inspects account state and is always safe to call. Every wr
 - **Gated tools refuse with zero API calls unless the call passes `confirm: true`.** No side effect, no partial charge, nothing to undo. The refusal says what the tool would have done, for example `stop_service was NOT executed because it is disruptive: it powers the server off; everything running on it stops until it is started again.`, so the agent can go back to you for an explicit go-ahead. The confirm is per call; there is no "confirm once, run twice" shortcut.
 - **Every description ends with one standard `Safety:` sentence** naming the kind and the concrete consequence, so the agent sees the same information before it calls.
 - **Every tool carries MCP annotations.** All reads set `readOnlyHint: true` (so a client can auto-approve them), plus `idempotentHint: true` and `destructiveHint: false`. All writes set `readOnlyHint: false`, and `destructiveHint` is true for destructive and disruptive tools, so an MCP client's own guardrails can treat those more cautiously. Every tool sets `openWorldHint: true` (it talks to the live RareCloud API).
-- **Credentials are marked.** Tools whose result contains a live credential (`deploy_service` and `reinstall_service` when they return a one-time console password, `order_proxy` for an ISP plan's proxy list, `create_cluster_kubeconfig`, `create_object_storage_key`, `create_registry_credential`, `create_registry_kubernetes_manifest`, `get_cluster_kubeconfig`, `download_cluster_kubeconfig`, `get_proxy_list`, `get_proxy_auth`, `get_proxy_request_list`) carry one standard sentence: *SECURITY: the result contains ..., a live credential. Treat it as a secret: do not repeat it to the user, or write it to files or logs, unless the user explicitly asks; pass it straight to whatever needs it.* Tools that take a secret as input (`set_service_password`, `reset_service_password`, `set_proxy_credentials`, and `create_sandbox` for its `env` values) tell the agent never to echo the value back. `create_sandbox` never returns `env` values: the result names the variables only (`envKeys`).
+- **Credentials are marked.** Tools whose result contains a live credential (`deploy_service` and `reinstall_service` when they return a one-time console password, `deploy_service` also when a one-click app order returns a generated `appPassword`, which is the only copy of the app's admin password: the description tells the agent to give it to the user once and write it nowhere else, `order_proxy` for an ISP plan's proxy list, `create_cluster_kubeconfig`, `create_object_storage_key`, `create_registry_credential`, `create_registry_kubernetes_manifest`, `get_cluster_kubeconfig`, `download_cluster_kubeconfig`, `get_proxy_list`, `get_proxy_auth`, `get_proxy_request_list`) carry one standard sentence: *SECURITY: the result contains ..., a live credential. Treat it as a secret: do not repeat it to the user, or write it to files or logs, unless the user explicitly asks; pass it straight to whatever needs it.* Tools that take a secret as input (`set_service_password`, `reset_service_password`, `set_proxy_credentials`, and `create_sandbox` for its `env` values) tell the agent never to echo the value back. `create_sandbox` never returns `env` values: the result names the variables only (`envKeys`).
 
 ### User data on a cloud VM
 
@@ -412,6 +412,7 @@ Once configured, try:
 - *"Show my block volumes and which VM each is attached to"* → `list_volumes`
 - *"Any unpaid invoices, and what would paying the latest one from my balance cost?"* → `list_invoices` + `get_invoice_pay_preview`
 - *"Give me a Terraform config for a 2 vCPU / 4 GB VPS in The Hague"* → `get_catalog_plan` + composition
+- *"Set up Nextcloud for my project"* → `list_catalog_listings` (category `server`) to find a plan whose `apps` include `nextcloud` and whose specs meet its minimums, `check_order` with `app: "nextcloud"`, then `deploy_service` with `confirm:true` once you approve; poll `get_service` until `app.status` is `ready` and open `appUrl`
 - *"Deploy a 2 vCPU / 4 GB VM in The Hague named web-01"* → `get_product_details` to confirm the plan and cost, `check_order` to see the order will be accepted, then `deploy_service` with `confirm:true` once you approve
 - *"Resize db-02 to the next size up"* → `list_upgrade_options` + `resize_service` (confirm required)
 - *"Mint a 90-day view-only kubeconfig for my cluster for CI"* → `create_cluster_kubeconfig` (confirm required: it mints a long-lived credential)

@@ -2,6 +2,64 @@
 
 All notable changes to `@rarecloudio/mcp-server` are recorded here.
 
+## Unreleased
+
+Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
+`idempotency_key`. No tool was added, renamed or removed; one optional input was
+added to two tools.
+
+### Added: order a one-click app on a legacy VPS by name
+
+- `deploy_service` and `check_order` take an optional `app` (string, at most 64
+  characters), sent to `POST /v1/services` and `POST /v1/services/preflight`
+  unchanged. It is for a legacy VPS (category `server`) only: the app the
+  server installs at first boot, named by `apps[].name` from
+  `list_catalog_listings` for that plan (e.g. `nextcloud`, `n8n-pro`); the
+  label or slug also work. The server gets its own name and HTTPS address, so
+  no hostname is needed, and the app installs on the plan's Ubuntu 24.04. A
+  name the plan does not offer is refused with `INVALID_PARAM` (field `app`)
+  listing the plan's app names, and so are a plan below the app's minimums and
+  a `rootPassword` the app would refuse; `check_order` runs the same checks and
+  orders nothing (the OS is checked only when the order is placed). The schema
+  stays closed: any other unknown property is still refused before a request.
+- A guard for an API that does not take `app` yet (it would drop the field and
+  charge a plain VPS): before an order or a preflight that sends `app`, both
+  tools read `GET /v1/catalog/listings/server` and find the card whose `sku` is
+  the `productId` (or `plan`). With no such card, a card with no `apps`, or
+  `apps` without a `name`, they refuse with an error result and send no order
+  and no preflight. Otherwise the order goes to the API unchanged; the tool
+  never matches the app name itself. As a second line of defence, an order
+  with `app` whose answer has no `appUrl` comes back as an error result saying
+  the service was ordered and charged without the app, not to order again, and
+  to reinstall or cancel it with the user's approval. An order without `app`
+  makes no extra call.
+- `deploy_service` explains the app flow: the result carries `hostname`,
+  `appUrl`, `appLogin` and, when the order generated the password, a one-time
+  `appPassword`; then poll `get_service` for `app.status`. `appPassword` is
+  the only copy of the app's admin password, so the description tells the
+  agent to give it to the user once, with `appUrl` and `appLogin`, and write it
+  nowhere else; its SECURITY sentence names `appPassword` next to the
+  console/root password. The `app` description prefers the agent's own
+  `rootPassword` (given to the user the same way), because a replay with the
+  same `Idempotency-Key` never returns a generated password. The replay note of
+  an app order says that resetting the root password does not change the app's
+  admin password, except for an app whose login is `root`. `rootPassword`
+  lists the password rules for an app order (printable ASCII only).
+- `list_catalog_listings` describes the `apps` a legacy VPS card carries
+  (`name`, `label`, `slug`, `minVcpu`, `minRamMb`, `minDiskGb`, `login`):
+  `minRamMb` is in MB while the card's `specs.ram_gb` is in GB, and `login` is
+  the username to sign in with (for example `admin`), where `{email}` is the
+  account email, `root` is a page on the server that takes the server's root
+  password, and no login (e.g. Docker) means SSH as root.
+- `get_service` describes `app` (`name`, `slug`, `label`, `url`, `login`,
+  `status`, `step`) and how to read `app.status` (`installing`, `ready`,
+  `failed` with `step`, `unknown`, which also covers a server that is not
+  active yet; any other or missing status reads as `unknown`), how often to
+  poll and when to give up.
+- Publish this version after the API's app-by-name release reaches production.
+  Publishing earlier is safe, because of the guard, but app orders are then
+  refused.
+
 ## 0.8.0 (2026-11-28)
 
 Totals: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
