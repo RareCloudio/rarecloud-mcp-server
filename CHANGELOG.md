@@ -2,7 +2,7 @@
 
 All notable changes to `@rarecloudio/mcp-server` are recorded here.
 
-## Unreleased
+## 0.9.0 (2026-11-29)
 
 Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
 `idempotency_key`. No tool was added, renamed or removed; one optional input was
