@@ -2,6 +2,46 @@
 
 All notable changes to `@rarecloudio/mcp-server` are recorded here.
 
+## Unreleased
+
+Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
+`idempotency_key`. No tool was added, renamed or removed; one optional input was
+added to two tools.
+
+### Added: order a one-click app on a legacy VPS by name
+
+- `deploy_service` and `check_order` take an optional `app` (string, at most 64
+  characters), sent to `POST /v1/services` and `POST /v1/services/preflight`
+  unchanged. It is for a legacy VPS (category `server`) only: the app the
+  server installs at first boot, named by `apps[].name` from
+  `list_catalog_listings` for that plan (e.g. `nextcloud`, `n8n-pro`); the
+  label or slug also work. The server gets its own name and HTTPS address, so
+  no hostname is needed, and the app installs on the plan's Ubuntu 24.04. A
+  name the plan does not offer is refused with `INVALID_PARAM` (field `app`)
+  listing the plan's app names; `check_order` runs the same checks and orders
+  nothing. The schema stays closed: any other unknown property is still
+  refused before a request.
+- `deploy_service` explains the app flow: the result carries `hostname`,
+  `appUrl`, `appLogin` and, when the order generated the password, a one-time
+  `appPassword`; then poll `get_service` for `app.status`. Its SECURITY
+  sentence now names `appPassword` next to the console/root password, and the
+  `app` and `rootPassword` descriptions say to send your own password when a
+  retry may happen, because a replay with the same `Idempotency-Key` never
+  returns the generated one. `rootPassword` lists the password rules for an
+  app order.
+- `list_catalog_listings` describes the `apps` a legacy VPS card carries
+  (`name`, `label`, `slug`, `minVcpu`, `minRamMb`, `minDiskGb`, `login`) and
+  what `login` means: `{email}` is the account email, `root` is a page on the
+  server that takes the server's root password, and no login (e.g. Docker)
+  means SSH as root.
+- `get_service` describes `app` (`name`, `slug`, `label`, `url`, `login`,
+  `status`, `step`) and how to read `app.status` (`installing`, `ready`,
+  `failed` with `step`, `unknown`), how often to poll and when to give up.
+- The API side is in the API's next release. An API without it drops an
+  unknown `app` from the body without an error, so the order goes through as a
+  plain VPS with no app; `deploy_service` says that a result without `appUrl`
+  means the API did not take the app.
+
 ## 0.8.0 (2026-11-28)
 
 Totals: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
