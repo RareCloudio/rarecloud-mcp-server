@@ -2,6 +2,27 @@
 
 All notable changes to `@rarecloudio/mcp-server` are recorded here.
 
+## 0.10.0 (2026-11-30)
+
+Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
+`idempotency_key`. No tool was added, renamed or removed, and the stdio binary
+(`rarecloud-mcp`, `dist/index.js`) behaves as before.
+
+### Added: library entry
+
+- The package now exports `createRareCloudMcpServer`, `attachToolHandlers`,
+  `CreateServerOptions`, `TOOLS`, `findTool`, `SERVER_NAME`, `SERVER_VERSION`
+  and `SERVER_INSTRUCTIONS` from `@rarecloudio/mcp-server`, so a host such as
+  the RareCloud API can serve the same tools over another transport.
+- `RareCloudClient` accepts an injectable `fetch`, so a host can route requests
+  through its own HTTP layer. The default is the global `fetch`.
+- `package.json` gains an `exports` map (`.` points at `dist/lib.js` with types
+  in `dist/lib.d.ts`, plus `./package.json`), `main` and `types`.
+
+### Changed
+
+- `@modelcontextprotocol/sdk` is pinned to exactly `1.29.0` (was `^1.0.0`).
+
 ## 0.9.0 (2026-11-29)
 
 Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take

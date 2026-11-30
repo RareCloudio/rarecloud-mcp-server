@@ -1,12 +1,20 @@
 {
   "name": "@rarecloudio/mcp-server",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Model Context Protocol server for the RareCloud API. Drop into Claude Code / Claude Desktop / Cursor to let AI agents inspect and manage your RareCloud account.",
   "type": "module",
   "bin": {
     "rarecloud-mcp": "dist/index.js"
   },
-  "main": "./dist/index.js",
+  "main": "./dist/lib.js",
+  "types": "./dist/lib.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/lib.d.ts",
+      "import": "./dist/lib.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist/",
     "README.md"
@@ -20,7 +28,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/sdk": "1.29.0",
     "zod": "^3.23.0"
   },
   "devDependencies": {

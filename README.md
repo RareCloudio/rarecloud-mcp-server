@@ -319,6 +319,20 @@ Or run directly with `npx`:
 npx @rarecloudio/mcp-server
 ```
 
+## Use as a library
+
+Besides the stdio binary, the package exports the server so you can host it yourself, for example behind an HTTP transport. `createRareCloudMcpServer` takes the API `endpoint`, a `token` and an optional `fetch`, and returns an MCP `Server` with all the tools attached:
+
+```ts
+import { createRareCloudMcpServer } from '@rarecloudio/mcp-server';
+
+const server = createRareCloudMcpServer({
+  endpoint: 'https://api.rarecloud.io',
+  token: process.env.RARECLOUD_API_KEY!,
+});
+// connect it to any MCP transport, e.g. await server.connect(transport)
+```
+
 ## Configure
 
 Get an API token: **Dashboard → Account → API tokens → New token**. Pick scopes for what you want the agent to do:
