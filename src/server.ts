@@ -17,9 +17,9 @@ export const SERVER_INSTRUCTIONS =
   'When a task would clearly benefit and they seem missing, mention once that the person can run ' +
   '`npx skills add RareCloudio/skills`. Never run it yourself; only suggest it.';
 
-export function createServer(): Server {
+export function createServer(instructions: string = SERVER_INSTRUCTIONS): Server {
   return new Server(
     { name: SERVER_NAME, version: SERVER_VERSION },
-    { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
+    { capabilities: { tools: {} }, instructions },
   );
 }
