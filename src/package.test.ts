@@ -20,6 +20,12 @@ test('exports map points the library entry at dist/lib', () => {
   assert.equal(pkg.main, './dist/lib.js');
   assert.equal(pkg.types, './dist/lib.d.ts');
   assert.equal(pkg.exports['./package.json'], './package.json');
+  assert.equal((root as { default?: string }).default, './dist/lib.js');
+});
+
+test('exports keep stdio and 0.9.0 deep imports resolving', () => {
+  assert.equal(pkg.exports['./stdio'], './dist/index.js');
+  assert.equal(pkg.exports['./dist/*'], './dist/*');
 });
 
 test('the stdio binary stays dist/index.js', () => {

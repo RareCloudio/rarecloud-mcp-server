@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createRareCloudMcpServer, TOOLS } from './lib.js';
+import { createRareCloudMcpServer, TOOLS, SERVER_INSTRUCTIONS } from './lib.js';
 
 interface Seen {
   url: string;
@@ -28,7 +28,7 @@ async function connect(): Promise<{ client: Client; calls: Seen[] }> {
         method: init?.method ?? 'GET',
         headers: new Headers(init?.headers),
       });
-      return new Response(JSON.stringify({ data: [] }), {
+      return new Response(JSON.stringify({ ok: true, data: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
@@ -58,7 +58,8 @@ test('lists the same tools as the stdio entry', async () => {
 test('calls the API through the injected fetch with the given token', async () => {
   const { client, calls } = await connect();
   try {
-    await client.callTool({ name: 'list_services', arguments: {} });
+    const result = await client.callTool({ name: 'list_services', arguments: {} });
+    assert.ok(!result.isError);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].method, 'GET');
     assert.equal(calls[0].url, 'http://in-process/api/v1/services');
@@ -94,14 +95,14 @@ test('an unknown tool is reported as an error', async () => {
 });
 
 // Importing the library must never start the stdio transport. A child process
-// is the only honest check: in this process the module is already cached. With
-// stdin left open as a pipe, a stdio server would keep the child alive and
-// print its ready line; a clean import exits at once.
+// is the only honest check: in this process the module is already cached.
+// spawnSync closes stdin, so a stdio child would also exit; the stderr "ready"
+// line is what detects a started stdio server.
 function importInChild(file: string) {
   const abs = fileURLToPath(new URL(file, import.meta.url));
   return spawnSync(
     process.execPath,
-    ['--import', 'tsx/esm', '-e', `await import(${JSON.stringify(pathToFileURL(abs).href)})`],
+    ['--import', 'tsx/esm', '--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(abs).href)})`],
     {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, RARECLOUD_API_TOKEN: 'rc_pat_test' },
@@ -115,4 +116,84 @@ test('importing the library does not start stdio', () => {
   const r = importInChild('./lib.ts');
   assert.equal(r.status, 0, `child did not exit cleanly (status ${r.status}, signal ${r.signal})`);
   assert.doesNotMatch(r.stderr, /ready/);
+});
+
+test('instructions: override is served, default is SERVER_INSTRUCTIONS', async () => {
+  for (const override of ['custom instructions', undefined]) {
+    const server = createRareCloudMcpServer({
+      endpoint: 'http://in-process/api',
+      token: 'rc_oat_test',
+      instructions: override,
+      fetch: async () => new Response('{}'),
+    });
+    const client = new Client({ name: 'test-client', version: '0.0.0' });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await server.connect(st);
+    await client.connect(ct);
+    try {
+      assert.equal(client.getInstructions(), override ?? SERVER_INSTRUCTIONS);
+    } finally {
+      await client.close();
+    }
+  }
+});
+
+test('a trailing slash on the endpoint does not double the slash', async () => {
+  const urls: string[] = [];
+  const server = createRareCloudMcpServer({
+    endpoint: 'http://in-process/api/',
+    token: 'rc_oat_test',
+    fetch: async (input) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ ok: true, data: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  const client = new Client({ name: 'test-client', version: '0.0.0' });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  await server.connect(st);
+  await client.connect(ct);
+  try {
+    await client.callTool({ name: 'list_services', arguments: {} });
+    assert.equal(urls.length, 1);
+    assert.doesNotMatch(urls[0].replace('http://', ''), /\/\//);
+  } finally {
+    await client.close();
+  }
+});
+
+test('two servers built at once are isolated by token', async () => {
+  const seen: Record<'a' | 'b', string[]> = { a: [], b: [] };
+  const build = async (id: 'a' | 'b') => {
+    const server = createRareCloudMcpServer({
+      endpoint: 'http://in-process/api',
+      token: `rc_oat_${id}`,
+      fetch: async (_input, init) => {
+        seen[id].push(new Headers(init?.headers).get('authorization') ?? '');
+        return new Response(JSON.stringify({ ok: true, data: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+    const client = new Client({ name: `c-${id}`, version: '0.0.0' });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await server.connect(st);
+    await client.connect(ct);
+    return client;
+  };
+  const [ca, cb] = await Promise.all([build('a'), build('b')]);
+  try {
+    await Promise.all([
+      ca.callTool({ name: 'list_services', arguments: {} }),
+      cb.callTool({ name: 'list_services', arguments: {} }),
+    ]);
+    assert.deepEqual(seen.a, ['Bearer rc_oat_a']);
+    assert.deepEqual(seen.b, ['Bearer rc_oat_b']);
+  } finally {
+    await ca.close();
+    await cb.close();
+  }
 });

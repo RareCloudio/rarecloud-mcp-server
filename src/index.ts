@@ -34,7 +34,7 @@ import { clientFromEnv, APIError } from './client.js';
 import { TOOLS } from './tools/index.js';
 import { SERVER_VERSION } from './version.js';
 import { createServer, SERVER_NAME } from './server.js';
-import { attachToolHandlers } from './lib.js';
+import { attachToolHandlers } from './handlers.js';
 
 async function main(): Promise<void> {
   // Validate config early so the user sees a clear error instead of

@@ -11,8 +11,11 @@
   "exports": {
     ".": {
       "types": "./dist/lib.d.ts",
-      "import": "./dist/lib.js"
+      "import": "./dist/lib.js",
+      "default": "./dist/lib.js"
     },
+    "./stdio": "./dist/index.js",
+    "./dist/*": "./dist/*",
     "./package.json": "./package.json"
   },
   "files": [

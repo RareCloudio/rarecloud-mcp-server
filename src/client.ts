@@ -25,8 +25,9 @@ export interface RareCloudClientConfig {
   /**
    * Injected fetch. Default: the global fetch. An embedding host (e.g. the API
    * serving MCP in-process) passes one that routes requests into its own app.
+   * It is called without a `this` binding.
    */
-  fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+  fetch?: (input: string | URL | Request, init?: RequestInit) => Response | Promise<Response>;
 }
 
 export interface APIErrorPayload {

@@ -10,7 +10,7 @@ Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
 
 ### Added: library entry
 
-- The package now exports `createRareCloudMcpServer`, `attachToolHandlers`,
+- The package now exports `createRareCloudMcpServer`,
   `CreateServerOptions`, `TOOLS`, `findTool`, `SERVER_NAME`, `SERVER_VERSION`
   and `SERVER_INSTRUCTIONS` from `@rarecloudio/mcp-server`, so a host such as
   the RareCloud API can serve the same tools over another transport.
@@ -22,6 +22,10 @@ Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
 ### Changed
 
 - `@modelcontextprotocol/sdk` is pinned to exactly `1.29.0` (was `^1.0.0`).
+- A bare `import '@rarecloudio/mcp-server'` now loads the library instead of
+  starting the stdio server. To start the stdio server use the `rarecloud-mcp`
+  bin or `@rarecloudio/mcp-server/stdio`. Deep imports such as
+  `@rarecloudio/mcp-server/dist/client.js` keep resolving.
 
 ## 0.9.0 (2026-11-29)
 
