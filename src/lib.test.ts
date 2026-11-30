@@ -4,6 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createRareCloudMcpServer, TOOLS } from './lib.js';
@@ -91,8 +93,26 @@ test('an unknown tool is reported as an error', async () => {
   }
 });
 
-test('importing the library does not start stdio', async () => {
-  const before = process.stdin.listenerCount('data');
-  await import('./lib.js');
-  assert.equal(process.stdin.listenerCount('data'), before);
+// Importing the library must never start the stdio transport. A child process
+// is the only honest check: in this process the module is already cached. With
+// stdin left open as a pipe, a stdio server would keep the child alive and
+// print its ready line; a clean import exits at once.
+function importInChild(file: string) {
+  const abs = fileURLToPath(new URL(file, import.meta.url));
+  return spawnSync(
+    process.execPath,
+    ['--import', 'tsx/esm', '-e', `await import(${JSON.stringify(pathToFileURL(abs).href)})`],
+    {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, RARECLOUD_API_TOKEN: 'rc_pat_test' },
+      timeout: 15000,
+      encoding: 'utf8',
+    },
+  );
+}
+
+test('importing the library does not start stdio', () => {
+  const r = importInChild('./lib.ts');
+  assert.equal(r.status, 0, `child did not exit cleanly (status ${r.status}, signal ${r.signal})`);
+  assert.doesNotMatch(r.stderr, /ready/);
 });
