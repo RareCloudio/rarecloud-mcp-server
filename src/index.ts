@@ -29,15 +29,12 @@
 //     mcpServers config snippet.
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js';
 
 import { clientFromEnv, APIError } from './client.js';
-import { TOOLS, findTool } from './tools/index.js';
+import { TOOLS } from './tools/index.js';
 import { SERVER_VERSION } from './version.js';
 import { createServer, SERVER_NAME } from './server.js';
+import { attachToolHandlers } from './handlers.js';
 
 async function main(): Promise<void> {
   // Validate config early so the user sees a clear error instead of
@@ -51,31 +48,7 @@ async function main(): Promise<void> {
 
   const server = createServer();
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: TOOLS.map((t) => ({
-      name: t.name,
-      description: t.description,
-      inputSchema: t.inputSchema,
-      annotations: t.annotations,
-    })),
-  }));
-
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const tool = findTool(req.params.name);
-    if (!tool) {
-      return {
-        content: [{ type: 'text' as const, text: `Unknown tool: ${req.params.name}` }],
-        isError: true,
-      };
-    }
-    const client = clientFromEnv();
-    const args = (req.params.arguments ?? {}) as Record<string, unknown>;
-    const result = await tool.handler(client, args);
-    // ServerResult is a union over sync/async/task shapes — our handlers
-    // are always sync-completion (content + isError). Cast keeps the
-    // SDK happy without forcing every tool to declare task metadata.
-    return result as unknown as Awaited<ReturnType<typeof tool.handler>> & { _meta?: Record<string, unknown> };
-  });
+  attachToolHandlers(server, clientFromEnv);
 
   const transport = new StdioServerTransport();
   await server.connect(transport);

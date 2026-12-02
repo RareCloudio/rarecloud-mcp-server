@@ -22,6 +22,12 @@ export interface RareCloudClientConfig {
   userAgent?: string;
   /** Test seam: how to wait before a retry. Default: a real timer. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Injected fetch. Default: the global fetch. An embedding host (e.g. the API
+   * serving MCP in-process) passes one that routes requests into its own app.
+   * It is called without a `this` binding.
+   */
+  fetch?: (input: string | URL | Request, init?: RequestInit) => Response | Promise<Response>;
 }
 
 export interface APIErrorPayload {
@@ -164,7 +170,7 @@ export class RareCloudClient {
     let resp: Response;
     let text: string;
     try {
-      resp = await fetch(url, { method: 'GET', headers: this.baseHeaders() });
+      resp = await (this.config.fetch ?? fetch)(url, { method: 'GET', headers: this.baseHeaders() });
       text = await resp.text();
     } catch (e) {
       throw new APIError({ code: 'NETWORK_ERROR', message: (e as Error).message }, { transport: true });
@@ -274,7 +280,7 @@ export class RareCloudClient {
     let resp: Response;
     let text: string;
     try {
-      resp = await fetch(url, {
+      resp = await (this.config.fetch ?? fetch)(url, {
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,

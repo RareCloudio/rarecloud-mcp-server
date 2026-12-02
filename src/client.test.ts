@@ -369,3 +369,46 @@ test('getText() maps a non-JSON error page to INVALID_RESPONSE with the status',
     stub.restore();
   }
 });
+
+test('uses the injected fetch for get', async () => {
+  const seen: { url: string; init?: RequestInit }[] = [];
+  const stub = async (input: string | URL | Request, init?: RequestInit) => {
+    seen.push({ url: String(input), init });
+    return new Response(JSON.stringify({ ok: true, data: [] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  const c = new RareCloudClient({ endpoint: 'http://in-process/api', token: 'rc_oat_x', fetch: stub });
+  const data = await c.get('/v1/services');
+  assert.deepEqual(data, []);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, 'http://in-process/api/v1/services');
+  assert.equal((seen[0].init?.headers as Record<string, string>).Authorization, 'Bearer rc_oat_x');
+});
+
+test('uses the injected fetch for getText', async () => {
+  const seen: string[] = [];
+  const stub = async (input: string | URL | Request) => {
+    seen.push(String(input));
+    return new Response('line1', { status: 200 });
+  };
+  const c = new RareCloudClient({ endpoint: 'http://in-process/api', token: 'rc_oat_x', fetch: stub });
+  assert.equal(await c.getText('/v1/sandboxes/abc/logs'), 'line1');
+  assert.deepEqual(seen, ['http://in-process/api/v1/sandboxes/abc/logs']);
+});
+
+test('falls back to the global fetch when none is given', async () => {
+  const original = globalThis.fetch;
+  let called = 0;
+  globalThis.fetch = (async () => {
+    called++;
+    return new Response(JSON.stringify({ ok: true, data: {} }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    await new RareCloudClient({ endpoint: 'http://x', token: 't' }).get('/v1/services');
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(called, 1);
+});
