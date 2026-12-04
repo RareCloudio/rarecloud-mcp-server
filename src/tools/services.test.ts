@@ -94,3 +94,19 @@ test('services: list_services has no note when the list is complete', async () =
   const r = await listServices.handler(client, {});
   assert.equal(r.content.length, 1);
 });
+
+test('services: list_services forwards include=power and rejects unsupported include values', async () => {
+  const seen: Array<{ path: string; query: unknown }> = [];
+  const client = {
+    async get(path: string, query?: unknown) {
+      seen.push({ path, query });
+      return [{ id: '123', powerStatus: 'running' }];
+    },
+  } as unknown as RareCloudClient;
+  const ok = await listServices.handler(client, { category: 'server', include: 'power' });
+  assert.equal(ok.isError, undefined);
+  assert.deepEqual(seen, [{ path: '/v1/services', query: { category: 'server', include: 'power' } }]);
+  const bad = await listServices.handler(client, { include: 'all' });
+  assert.equal(bad.isError, true);
+  assert.equal(seen.length, 1, 'invalid include value must not reach the API');
+});

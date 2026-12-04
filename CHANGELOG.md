@@ -36,6 +36,24 @@ Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
   back from a root password reset, while a `root` login's page takes the current
   root password. Without `appLogin` the note covers both cases.
 
+### Updated: legacy VPS API parity (1 Dec release)
+
+- `get_service_rdns`, `set_service_rdns`, and `delete_service_rdns` now document
+  legacy VPS (numeric service ID) support alongside cloud VMs (UUID), explain
+  `BACKEND_UNAVAILABLE` (503) busy/lock vs other 503/502 responses (read
+  `get_service_rdns` before retrying), and surface `Retry-After` seconds on
+  error.
+- `list_services` now accepts optional `include: "power"` to load live
+  `powerStatus` (`running`, `stopped`, `unknown`) on active legacy VPS rows.
+- `get_provisioning_state` documents the legacy VPS `build` states (`pending`,
+  `building`, `ready`, `failed`, `unknown`) and the stricter `provisioned`
+  ("built") meaning.
+- `deploy_service` and `check_order` document legacy VPS OS validation rules on
+  `imageId` and custom-field filtering on `customFields`.
+- `deploy_service` documents one-time `serverPassword` handling (with a one-time
+  note, `warning` caveat, and `set_service_password` replay guidance) for plain
+  Windows VPS orders without `rootPassword`.
+
 ## 0.10.0 (2026-11-30)
 
 Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take

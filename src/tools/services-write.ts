@@ -308,8 +308,16 @@ const WEB_LOGIN_RECOVERY =
   'tell the user its password can then be recovered only on the server (SSH as root with the new root ' +
   "password, then the app's own reset steps) or by reinstalling the server with their approval.";
 
-/** The replay note for an app order: what a lost appPassword means, by the answer's appLogin. */
+/** The replay note for an app or generated-password order: what a lost appPassword or serverPassword means. */
 function appReplayNote(_args: DeployArgs, info: ReplayInfo, data: unknown): string | undefined {
+  if (info.secretsOmittedOnReplay.includes('serverPassword') && !info.secretsOmittedOnReplay.includes('appPassword')) {
+    return (
+      'Note: idempotent replay. The API answered with the stored result of an earlier identical request with ' +
+      'the same Idempotency-Key; the operation ran once, not again. secretsOmittedOnReplay: ' +
+      `${JSON.stringify(info.secretsOmittedOnReplay)}. serverPassword was shown only in the first answer ` +
+      'and cannot be shown again. Set a new password with set_service_password.'
+    );
+  }
   // Only an app order omits appPassword, also one placed by raw configOptions without `app`.
   if (!info.secretsOmittedOnReplay.includes('appPassword')) return undefined;
   const head =
@@ -354,12 +362,27 @@ const APP_PASSWORD_NOTE: Record<AppLoginKind, string> = {
     "login's first password. It is shown only once: give it to the user now, with appUrl.",
 };
 
-/** The order answer as JSON, then (only when it carries a generated appPassword) the note above. */
+const SERVER_PASSWORD_NOTE =
+  "serverPassword is the Windows server's generated password. It is shown only once: give it to the user " +
+  'now and write it nowhere else.';
+
+const PASSWORD_WARNING_SUFFIX =
+  ' The server may not accept this password (see warning); offer set_service_password.';
+
+/** The order answer as JSON, then (only when it carries a generated appPassword or serverPassword) a short note. */
 function deployResult(data: unknown): ToolCallResult {
   const result = jsonResult(data);
-  const pw = typeof data === 'object' && data !== null ? (data as { appPassword?: unknown }).appPassword : undefined;
-  if (typeof pw !== 'string' || pw === '') return result;
-  return { ...result, content: [...result.content, { type: 'text', text: APP_PASSWORD_NOTE[appLoginKind(data)] }] };
+  const d = typeof data === 'object' && data !== null
+    ? (data as { appPassword?: unknown; serverPassword?: unknown; warning?: unknown })
+    : {};
+  const warn = typeof d.warning === 'string' && d.warning.trim() !== '' ? PASSWORD_WARNING_SUFFIX : '';
+  if (typeof d.appPassword === 'string' && d.appPassword !== '') {
+    return { ...result, content: [...result.content, { type: 'text', text: APP_PASSWORD_NOTE[appLoginKind(data)] + warn }] };
+  }
+  if (typeof d.serverPassword === 'string' && d.serverPassword !== '') {
+    return { ...result, content: [...result.content, { type: 'text', text: SERVER_PASSWORD_NOTE + warn }] };
+  }
+  return result;
 }
 
 /** Advertised JSON Schema properties of the deploy body (shared by deploy_service and check_order). */
@@ -371,7 +394,15 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
   billingCycle: { type: 'string', enum: [...BILLING_CYCLE] },
   hostname: { type: 'string', description: 'Hostname of the new server; for cloud-loadbalancer, cloud-volume and cloud-network an alias for name.' },
   name: { type: 'string', description: 'Alias for hostname. The resource name for cloud-loadbalancer (default "load-balancer"), cloud-volume (default "volume") and cloud-network; required for cloud-network (needs at least one letter or digit).' },
-  imageId: { type: 'string', description: 'OS image id or slug from list_images (or list_prepurchase_os_templates for a VPS SKU).' },
+  imageId: {
+    type: 'string',
+    description:
+      'OS image id or slug from list_images (cloud VM) or list_prepurchase_os_templates (legacy VPS SKU). ' +
+      'For a legacy VPS, curated cloud slugs (ubuntu-24.04, ubuntu-22.04, debian-12, rocky-9, almalinux-9, ' +
+      'centos-stream-9) and the older Windows ids win-server-2019 / win-server-2022 are also accepted where ' +
+      'the plan offers the matching template; any OS the plan does not offer is refused with 400 INVALID_PARAM ' +
+      'before anything is ordered.',
+  },
   image: { type: 'string', description: 'Alias for imageId.' },
   sshKeyId: { type: 'string', description: 'Account SSH key id or name from list_account_ssh_keys.' },
   sshKey: { type: 'string', description: 'Alias for sshKeyId.' },
@@ -405,7 +436,16 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
   tags: vmTagsJsonSchema,
   userData: deployUserDataJsonSchema,
   vpcId: { type: 'string', description: 'cloud-vm: private network id from list_networks.' },
-  configOptions: { type: 'object' }, customFields: { type: 'object' },
+  configOptions: { type: 'object' },
+  customFields: {
+    type: 'object',
+    description:
+      "Optional plan custom fields. A legacy VPS order forwards only the product's Operating System (checked " +
+      'like imageId) and SSH key fields; any other product forwards only customer-visible custom fields. ' +
+      'Internal or unrecognised keys are dropped, and sending two keys that name one field (such as "5" and ' +
+      '"05") is refused. If the plan details cannot be read, an order sending customFields is refused with ' +
+      '503 BACKEND_UNAVAILABLE and nothing is placed.',
+  },
   payWith: { type: 'string' },
   app: {
     type: 'string',
@@ -439,6 +479,10 @@ export const deployService: ToolDefinition = writeTool({
     `get_product_details before asking the user to approve. Call check_order first to see whether the ` +
     `order will be accepted. Outbound TCP port 25 is blocked on new cloud VMs (see get_service_smtp); if the account's Private network firewall allows port 25, a cloud-vm deploy answers 409 SMTP_EGRESS_NOT_APPROVED. For a cloud VM deployed without rootPassword, the result includes a one-time ` +
     `consolePassword. ` +
+    `For a plain Windows legacy VPS (no app) ordered without rootPassword, the result carries a one-time ` +
+    `serverPassword (omitted on idempotent replay; give it to the user once and write it nowhere else, or ` +
+    `set a new one with set_service_password). A legacy VPS order may also carry an optional warning when ` +
+    `the server built before its root password could be confirmed (set a new one with set_service_password). ` +
     `One-click app on a legacy VPS: order category server with \`app\` (see that field). The result carries ` +
     `hostname, appUrl, appLogin and, only when the order generated the password (no rootPassword sent), ` +
     `appPassword. appPassword is the only copy of the generated password, never returned again: the server's ` +
@@ -460,7 +504,7 @@ export const deployService: ToolDefinition = writeTool({
     kind: 'spends',
     reason: "places a real order and provisions billable infrastructure, charged to the account",
   },
-  returnsSecret: "the new server's console/root password (consolePassword) or a one-click app's generated appPassword",
+  returnsSecret: "the new server's console/root password (consolePassword), a Windows VPS's generated serverPassword, or a one-click app's generated appPassword",
   input: deployInput,
   inputSchema: {
     type: 'object',

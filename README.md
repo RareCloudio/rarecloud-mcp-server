@@ -124,7 +124,7 @@ Exposes **229 tools** wrapping the RareCloud REST API: **114 read tools** (inspe
 | Quotas | `get_quota_limits` | Effective cloud quotas with live usage per resource (used / limit / state), plus registry and sandboxes figures |
 | | `estimate_limits` | Would a managed Kubernetes cluster's pools fit the quota? POST that creates and reserves nothing |
 | | `list_quota_requests` | Quota-increase requests and their status (pending / approved / auto_approved / denied) |
-| Reverse DNS | `get_service_rdns` | Reverse DNS (PTR) record of a cloud VM's primary public IPv4 |
+| Reverse DNS | `get_service_rdns` | Reverse DNS (PTR) record of a cloud VM's or legacy VPS's primary public IPv4 |
 | Outbound email | `get_service_smtp` | Whether port 25 is open on a cloud VM (open / blocked / pending / approved / rejected), the latest unblock request and `canRequestAfter` |
 
 Tools marked **live secret** return a real credential (a kubeconfig bearer token, proxy `ip:port:user:pass`, an S3 secret access key, or a registry credential secret). Their descriptions carry the standard SECURITY sentence (see [Safety model](#safety-model)).
@@ -247,8 +247,8 @@ The **Safety** column is each tool's kind (see [Safety model](#safety-model)). *
 | | `delete_snapshot` | **destructive** | Delete a VM snapshot (refused while VMs created from it exist) |
 | | `restore_snapshot` | **destructive** | Restore a cloud VM from one of its own snapshots: the undo; replaces the root disk |
 | Quotas | `request_quota_increase` | **sensitive** | Ask for a higher quota; it opens a support ticket and a person from our team decides |
-| Reverse DNS | `set_service_rdns` | **disruptive** | Set the reverse DNS (PTR) record of a cloud VM's public IPv4 (e.g. for a mail server) |
-| | `delete_service_rdns` | **disruptive** | Remove the reverse DNS (PTR) record of a cloud VM's public IPv4 |
+| Reverse DNS | `set_service_rdns` | **disruptive** | Set the reverse DNS (PTR) record of a cloud VM's or legacy VPS's primary public IPv4 (e.g. for a mail server) |
+| | `delete_service_rdns` | **disruptive** | Remove the reverse DNS (PTR) record of a cloud VM's or legacy VPS's primary public IPv4 |
 | Outbound email | `request_smtp_unblock` | **sensitive** | Ask for outbound port 25 on a cloud VM (only port 25 is blocked on new cloud servers); opens a support ticket and a human operator decides; 7-day wait after a rejection |
 
 Notably absent by design: no password/2FA changes, no sub-user invites, no payment-method or API-token management, no credit top-up, no invoice payment, no affiliate activate/withdraw, and no way to change a resource's API access. Those are identity, credential, or raw-money-movement operations that stay out of an agent's reach: they have no tool at all (see [Security](#security)). Registry robot credentials (`create_registry_credential`, `create_registry_kubernetes_manifest`) are a different class: infrastructure access, like SSH keys and kubeconfigs, so they have tools, gated as **sensitive** and shown once. Sandbox port exposure has no tool either, for a different reason: the API answers 501 for it (preview URLs are not part of AI Sandboxes v1).

@@ -60,7 +60,24 @@ const MUST_SAY: Array<[string, RegExp]> = [
   ['get_service', /every 10 to 15 s/],
   ['get_service', /at most 50 minutes after the server is active/],
   ['deploy_service', /appUrl/],
+  ['deploy_service', /serverPassword/],
+  ['deploy_service', /set_service_password/],
   ['check_order', /app/],
+  ['list_services', /include="power"/],
+  ['list_services', /up to 30 seconds old/],
+  ['list_services', /unknown never means running/],
+  ['get_provisioning_state', /"pending"/],
+  ['get_provisioning_state', /"building"/],
+  ['get_provisioning_state', /stopped making progress/],
+  ['get_provisioning_state', /running server past the 90-minute limit counts as "ready"/],
+  ['get_provisioning_state', /"ready"/],
+  ['get_provisioning_state', /"failed"/],
+  ['get_provisioning_state', /"unknown"/],
+  ['get_provisioning_state', /90 minutes/],
+  ['get_provisioning_state', /30 seconds/],
+  ['get_service_rdns', /legacy VPS/],
+  ['set_service_rdns', /legacy VPS/],
+  ['delete_service_rdns', /legacy VPS/],
 ];
 
 const MUST_NOT_SAY: Array<[string, RegExp]> = [
@@ -91,6 +108,8 @@ const MUST_NOT_SAY: Array<[string, RegExp]> = [
   ['list_registry_tiers', /before launch/],
   ['list_billing_cycle_options', /WHMCS/],
   ['change_billing_cycle', /WHMCS/],
+  ['get_provisioning_state', /Virtualizor|WHMCS/],
+  ['list_services', /Virtualizor|WHMCS/],
 ];
 
 test('descriptions: say what the API does', () => {

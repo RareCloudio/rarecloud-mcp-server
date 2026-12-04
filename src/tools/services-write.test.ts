@@ -1243,6 +1243,46 @@ test('deploy_service: an app name longer than 64 characters is refused before an
   assert.deepEqual(calls, []);
 });
 
+test('deploy_service: generated serverPassword on plain Windows VPS adds one-time note and replay note names set_service_password', async () => {
+  const { app: _a, rootPassword: _r, ...winOrder } = APP_ORDER;
+  const { client } = appClient([APP_CARD], { serviceId: '99', serverPassword: 'Win-Gen-Pass-99' });
+  const fresh = await deployService.handler(client, { ...winOrder, confirm: true });
+  assert.equal(fresh.isError, undefined, textOf(fresh));
+  assert.equal(fresh.content.length, 2);
+  const note = (fresh.content[1] as { text: string }).text;
+  assert.match(note, /serverPassword is the Windows server's generated password/);
+  assert.ok(!note.includes('see warning'));
+  assert.ok(!note.includes('Win-Gen-Pass-99'));
+  assert.ok(!note.includes('—'));
+
+  // When the API also carries warning, both serverPassword and appPassword notes point the agent to set_service_password.
+  const warnWin = await deployService.handler(
+    appClient([APP_CARD], { serviceId: '99', serverPassword: 'Win-Gen-Pass-99', warning: 'built before password confirmed' }).client,
+    { ...winOrder, confirm: true },
+  );
+  assert.match((warnWin.content[1] as { text: string }).text, /The server may not accept this password \(see warning\); offer set_service_password\./);
+  const { rootPassword: _rp, ...noPwApp } = APP_ORDER;
+  const warnApp = await deployService.handler(
+    appClient([APP_CARD], { ...APP_RESULT, appPassword: 'App-Gen-Pass-99', warning: 'built before password confirmed' }).client,
+    { ...noPwApp, confirm: true },
+  );
+  assert.match((warnApp.content[1] as { text: string }).text, /The server may not accept this password \(see warning\); offer set_service_password\./);
+
+  const replay = {
+    async get() { return [APP_CARD]; },
+    async post(_p: string, _b: unknown, opts?: { idempotent?: { onReplay?: (i: { secretsOmittedOnReplay: string[] }) => void } }) {
+      opts?.idempotent?.onReplay?.({ secretsOmittedOnReplay: ['serverPassword'] });
+      return { serviceId: '99' };
+    },
+  } as unknown as RareCloudClient;
+  const replayed = await deployService.handler(replay, { ...winOrder, confirm: true });
+  const rnote = textOf(replayed);
+  assert.match(rnote, /^Note: idempotent replay/);
+  assert.match(rnote, /serverPassword/);
+  assert.match(rnote, /set_service_password/);
+  assert.ok(!rnote.includes('—'));
+});
+
 test('deploy_service: with app, an unknown property is still refused', async () => {
   const { client, calls } = fakeWriteClient();
   const result = await deployService.handler(client, { ...APP_ORDER, appName: 'nextcloud', confirm: true });
