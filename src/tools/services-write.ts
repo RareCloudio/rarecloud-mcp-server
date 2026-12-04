@@ -4,7 +4,7 @@
 // uniform. More service-write tools land here in Tasks 2 & 3.
 
 import { z } from 'zod';
-import { type ToolDefinition, jsonResult, errorResult } from './types.js';
+import { type ToolCallResult, type ToolDefinition, jsonResult, errorResult } from './types.js';
 import { writeTool, encodeSegment, defineReadTool, formatZodError } from './factories.js';
 import { APIError, type RareCloudClient } from '../client.js';
 import type { ReplayInfo } from '../idempotency.js';
@@ -289,19 +289,73 @@ function appMissingFromOrder(args: DeployArgs, data: unknown): string | undefine
   );
 }
 
-/** The replay note for an app order: what a lost appPassword means for the app's admin account. */
-function appReplayNote(args: DeployArgs, info: ReplayInfo): string | undefined {
+/**
+ * What kind of login the order answer's appLogin names: a web login of the app's own (a username or
+ * an email), `root` (a page on the server that takes the server's root password), or none (no app
+ * login, e.g. Docker, or an API that does not send appLogin). Only the kind is used; the value itself
+ * is never copied into a note.
+ */
+type AppLoginKind = 'web' | 'root' | 'none';
+
+function appLoginKind(data: unknown): AppLoginKind {
+  const login = typeof data === 'object' && data !== null ? (data as { appLogin?: unknown }).appLogin : undefined;
+  if (typeof login !== 'string' || login === '') return 'none';
+  return login === 'root' ? 'root' : 'web';
+}
+
+/** Recovery steps for a web login whose first password was the lost one. */
+const WEB_LOGIN_RECOVERY =
+  'tell the user its password can then be recovered only on the server (SSH as root with the new root ' +
+  "password, then the app's own reset steps) or by reinstalling the server with their approval.";
+
+/** The replay note for an app order: what a lost appPassword means, by the answer's appLogin. */
+function appReplayNote(args: DeployArgs, info: ReplayInfo, data: unknown): string | undefined {
   if (args.app === undefined || !info.secretsOmittedOnReplay.includes('appPassword')) return undefined;
-  return (
+  const head =
     'Note: idempotent replay. The API answered with the stored result of an earlier identical request with ' +
     'the same Idempotency-Key; the operation ran once, not again. secretsOmittedOnReplay: ' +
     `${JSON.stringify(info.secretsOmittedOnReplay)}. appPassword was shown only in the first answer and cannot ` +
-    "be shown again. It was the server's root password and the app's first admin password. Resetting the " +
-    "root password (reset_service_password) gives a new root password but does not change the app's admin " +
-    'password, except for an app whose login is root, which signs in with the current root password. For ' +
-    'any other app, tell the user: its admin password can then be recovered only on the server (SSH as root ' +
-    "with the new root password, then the app's own reset steps) or by reinstalling the server with their approval."
-  );
+    "be shown again. It was the server's root password.";
+  switch (appLoginKind(data)) {
+    case 'web':
+      return (
+        `${head} It was also the first password of the app login in appLogin. Resetting the root password ` +
+        "(reset_service_password) gives a new root password but does not change that app login's password: " +
+        WEB_LOGIN_RECOVERY
+      );
+    case 'root':
+      return (
+        `${head} The page at appUrl takes the server's current root password and shows the app's own secret, ` +
+        'so resetting the root password (reset_service_password) is enough to sign in again.'
+      );
+    default:
+      return (
+        `${head} Resetting the root password (reset_service_password) gives a new root password. For an app ` +
+        "whose login is root, or with no login (SSH as root), that is enough. For an app with a web login of " +
+        "its own (a username or an email), it does not change that login's password: " +
+        WEB_LOGIN_RECOVERY
+      );
+  }
+}
+
+/** After a generated appPassword, a note on what it opens, by appLogin (the CLI prints the same). */
+const APP_PASSWORD_NOTE: Record<AppLoginKind, string> = {
+  web:
+    "appPassword is the server's root password and the first password of the app login in appLogin. It is " +
+    'shown only once: give it to the user now, with appUrl and appLogin.',
+  root:
+    "appPassword is the server's root password. appLogin root means the page at appUrl takes it; the app's " +
+    'own secret (such as an API key or a database password) is made on the server and shown on that page, ' +
+    'never returned by the API. It is shown only once: give it to the user now, with appUrl.',
+  none: "appPassword is the server's root password. It is shown only once: give it to the user now, with appUrl.",
+};
+
+/** The order answer as JSON, then (only when it carries a generated appPassword) the note above. */
+function deployResult(data: unknown): ToolCallResult {
+  const result = jsonResult(data);
+  const pw = typeof data === 'object' && data !== null ? (data as { appPassword?: unknown }).appPassword : undefined;
+  if (typeof pw !== 'string' || pw === '') return result;
+  return { ...result, content: [...result.content, { type: 'text', text: APP_PASSWORD_NOTE[appLoginKind(data)] }] };
 }
 
 /** Advertised JSON Schema properties of the deploy body (shared by deploy_service and check_order). */
@@ -321,10 +375,13 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
   rootPassword: {
     type: 'string',
     description:
-      'Root password for the new server; a secret, never echoed or logged. With app it is also the app\'s first ' +
-      'admin password: 10 to 64 characters with at least one uppercase letter and one digit, printable ASCII only ' +
-      '(unaccented letters, digits and symbols), no spaces, and none of the characters & < > " \' \\ or backtick. ' +
-      'Without it an app order generates one and returns it once as appPassword.',
+      'Root password for the new server; a secret, never echoed or logged. With app it must have 10 to 64 ' +
+      'characters with at least one uppercase letter and one digit, printable ASCII only (unaccented letters, ' +
+      'digits and symbols), no spaces, and none of the characters & < > " \' \\ or backtick. With app it is also ' +
+      "the first password of the app's own web login (appLogin a username or an email); when appLogin is root " +
+      "it opens a page on the server instead, and that page shows the app's own secret (such as Qdrant's API " +
+      "key or PostgreSQL's database password), which is made on the server. Without it an app order generates " +
+      'one and returns it once as appPassword.',
   },
   k8sVersion: { type: 'string', description: 'cloud-k8s: version from list_kubernetes_versions.' },
   machineType: { type: 'string' },
@@ -354,8 +411,8 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
       'server gets its own name and HTTPS address (appUrl), so no hostname is needed; it installs on the ' +
       "plan's Ubuntu 24.04. Prefer sending your own rootPassword: generate one that meets its rules and give " +
       'it to the user once, the same way as appPassword. A retry with the same Idempotency-Key is a replay, a ' +
-      "replay never returns a generated password, and one lost that way cannot be recovered for the app's " +
-      'admin account. A name this plan does not offer is refused with INVALID_PARAM (field app) listing the ' +
+      'replay never returns a generated password, and one lost that way cannot be shown again; for an app with ' +
+      'a web login of its own, a root password reset does not bring it back for that login. A name this plan does not offer is refused with INVALID_PARAM (field app) listing the ' +
       "plan's app names; a plan below the app's minimums and a rootPassword the app would refuse are refused " +
       'with INVALID_PARAM too. check_order runs the same checks and orders nothing; the OS is checked only ' +
       "when the order is placed. Before the order the tool reads the plan's card and refuses, with nothing " +
@@ -379,11 +436,15 @@ export const deployService: ToolDefinition = writeTool({
     `consolePassword. ` +
     `One-click app on a legacy VPS: order category server with \`app\` (see that field). The result carries ` +
     `hostname, appUrl, appLogin and, only when the order generated the password (no rootPassword sent), ` +
-    `appPassword. appPassword is the only copy of the app's admin password (it is also the root password), ` +
-    `it is never returned again, and the user needs it to sign in: give it to the user once, together with ` +
-    `appUrl and appLogin, and write it nowhere else. A request to set up the app counts as the user explicitly ` +
-    `asking for it under the SECURITY sentence below. Then poll get_service every 10 to 15 s until app.status ` +
-    `is ready, and sign in at appUrl. An order with app whose answer has no appUrl comes back as an error ` +
+    `appPassword. appPassword is the only copy of the generated password, never returned again: the server's ` +
+    `root password and, when appLogin is a username or an email, also that app login's first password. When ` +
+    `appLogin is root, appUrl is a page on the server that takes this password, and the app's own secret ` +
+    `(such as Qdrant's API key or PostgreSQL's database password) is made on the server and shown on that ` +
+    `page, never returned by the API. No appLogin (e.g. Docker) means SSH as root. The result adds a short ` +
+    `note after the answer saying which case applies. The user needs appPassword to sign in: give it to the ` +
+    `user once, together with appUrl and appLogin, and write it nowhere else. A request to set up the app ` +
+    `counts as the user explicitly asking for it under the SECURITY sentence below. Then poll get_service ` +
+    `every 10 to 15 s until app.status is ready, and sign in at appUrl. An order with app whose answer has no appUrl comes back as an error ` +
     `result: the service was ordered without the app. ` +
     `For category cloud-loadbalancer the call returns status "provisioning" with serviceId as soon as the ` +
     `load balancer exists; poll get_load_balancer (or get_service) until status is "active".`,
@@ -404,6 +465,7 @@ export const deployService: ToolDefinition = writeTool({
   buildPath: () => '/v1/services',
   buildBody: (a) => a, // whole validated body; the API validates per family again
   beforeRequest: appGuard,
+  formatResult: deployResult,
   checkResponse: appMissingFromOrder,
   describeReplay: appReplayNote,
 });

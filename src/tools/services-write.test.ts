@@ -973,10 +973,13 @@ test('deploy_service: app is advertised as an optional string of at most 64 char
   assert.ok(!d.includes('—'));
 });
 
-test('deploy_service: the app description prefers your own rootPassword and says a lost generated one is lost for the app', () => {
+test('deploy_service: the app description prefers your own rootPassword and says a lost generated one is lost for a web login', () => {
   const d = (deployService.inputSchema.properties as Record<string, { description?: string }>).app.description ?? '';
   assert.match(d, /Prefer sending your own rootPassword/);
-  assert.match(d, /cannot be recovered for the app's admin account/);
+  assert.match(d, /cannot be shown again/);
+  // Only an app with a web login of its own keeps the lost password as its first password.
+  assert.match(d, /web login of its own/);
+  assert.ok(!/admin account/.test(d), d);
 });
 
 test('deploy_service: app reaches the request body unchanged after the card check', async () => {
@@ -1082,33 +1085,132 @@ test('deploy_service: a generated appPassword comes back in the result, and the 
   assert.equal(result.isError, undefined, textOf(result));
   assert.match(textOf(result), /"appPassword": "Gen3rated-pass-xyz"/);
   const d = deployService.description;
-  assert.match(d, /appPassword is the only copy/);
+  assert.match(d, /appPassword is the only copy of the generated password/);
   assert.match(d, /give it to the user once, together with appUrl and appLogin, and write it nowhere else/);
   // The app sentence comes before the standard SECURITY sentence and says how they fit together.
   assert.ok(d.indexOf('appPassword is the only copy') < d.indexOf('SECURITY:'));
   assert.match(d, /counts as the user explicitly asking/);
 });
 
-test('deploy_service: a replay of an app order that omits appPassword explains what a root password reset does and does not do', async () => {
-  const calls: string[] = [];
-  const client = {
+test('deploy_service: the description says what appPassword opens, by appLogin', () => {
+  const d = deployService.description;
+  // Never "the app's admin password" in general: that holds only for an app with a web login.
+  assert.ok(!/app's admin password/.test(d), d);
+  assert.match(d, /server's root password/);
+  assert.match(d, /when appLogin is a username or an email, also that app login's first password/);
+  assert.match(d, /When appLogin is root, appUrl is a page on the server that takes this password/);
+  assert.match(d, /app's own secret \(such as Qdrant's API key or PostgreSQL's database password\) is made on the server/);
+  assert.match(d, /never returned by the API/);
+  assert.match(d, /No appLogin \(e\.g\. Docker\) means SSH as root/);
+  assert.ok(!d.includes('—'));
+});
+
+test('deploy_service: rootPassword says it is the first password of a web login only, and what a root login does', () => {
+  const d = (deployService.inputSchema.properties as Record<string, { description?: string }>).rootPassword.description ?? '';
+  assert.ok(!/admin password/.test(d), d);
+  assert.match(d, /first password of the app's own web login \(appLogin a username or an email\)/);
+  assert.match(d, /when appLogin is root it opens a page on the server instead/);
+  assert.match(d, /app's own secret/);
+  assert.ok(!d.includes('—'));
+});
+
+/** The note block the result adds after the order answer, or undefined when there is none. */
+function appPasswordNote(result: ToolCallResult): string | undefined {
+  const texts = result.content.map((b) => (b as { text: string }).text);
+  return texts.find((t) => t.startsWith('appPassword is'));
+}
+
+test('deploy_service: a generated appPassword gets a note that follows appLogin, as the CLI prints it', async () => {
+  const { rootPassword: _r, ...noPassword } = APP_ORDER;
+  const cases: Array<[Record<string, unknown>, RegExp, RegExp | undefined]> = [
+    // A web login of the app's own (a username or an email): also that login's first password.
+    [{ appLogin: 'admin' }, /the first password of the app login in appLogin/, /app's own secret/],
+    [{ appLogin: 'someone@example.com' }, /the first password of the app login in appLogin/, /app's own secret/],
+    // A root login: a page on the server takes the root password and shows the app's own secret.
+    [{ appLogin: 'root' }, /appLogin root means the page at appUrl takes it.*app's own secret.*never returned by the API/, /first password/],
+    // No appLogin (Docker, or an older API): the generic text, the root password only.
+    [{ appLogin: undefined }, /^appPassword is the server's root password\. It is shown only once/, /first password|own secret/],
+  ];
+  for (const [login, want, notWant] of cases) {
+    const { client } = appClient([APP_CARD], { ...APP_RESULT, ...login, appPassword: 'Gen3rated-pass-xyz' });
+    const result = await deployService.handler(client, { ...noPassword, confirm: true });
+    assert.equal(result.isError, undefined, textOf(result));
+    // The order answer stays first and unchanged.
+    assert.match(textOf(result), /"appPassword": "Gen3rated-pass-xyz"/);
+    const note = appPasswordNote(result);
+    assert.ok(note !== undefined, JSON.stringify(login));
+    assert.match(note, want);
+    if (notWant) assert.ok(!notWant.test(note), note);
+    // The note never repeats the password or any value from the answer.
+    assert.ok(!note.includes('Gen3rated-pass-xyz') && !note.includes('example.com'), note);
+    assert.ok(!note.includes('—'));
+  }
+});
+
+test('deploy_service: no appPassword in the answer, no note', async () => {
+  const { app: _a, ...plainOrder } = APP_ORDER;
+  const cases: Array<[Record<string, unknown>, unknown]> = [
+    [APP_ORDER, APP_RESULT], // an app order that sent its own rootPassword
+    [plainOrder, { serviceId: '42', publicIp: '203.0.113.5' }], // no app at all
+  ];
+  for (const [order, post] of cases) {
+    const { client } = appClient([APP_CARD], post);
+    const result = await deployService.handler(client, { ...order, confirm: true });
+    assert.equal(result.isError, undefined, textOf(result));
+    assert.equal(result.content.length, 1);
+  }
+});
+
+/** A client whose order POST is an idempotent replay that omitted appPassword, answering `answer`. */
+function replayClient(answer: unknown, calls: string[] = []) {
+  return {
     async get(path: string) { calls.push(`GET ${path}`); return [APP_CARD]; },
     async post(path: string, _body: unknown, opts?: { idempotent?: { onReplay?: (i: { secretsOmittedOnReplay: string[] }) => void } }) {
       calls.push(`POST ${path}`);
       opts?.idempotent?.onReplay?.({ secretsOmittedOnReplay: ['appPassword'] });
-      return APP_RESULT;
+      return answer;
     },
   } as unknown as RareCloudClient;
+}
+
+test('deploy_service: a replay of an app order that omits appPassword explains what a root password reset does and does not do', async () => {
+  const calls: string[] = [];
   const { rootPassword: _r, ...noPassword } = APP_ORDER;
-  const result = await deployService.handler(client, { ...noPassword, confirm: true });
+  const result = await deployService.handler(replayClient(APP_RESULT, calls), { ...noPassword, confirm: true });
   assert.equal(result.isError, undefined, textOf(result));
   const note = textOf(result);
   assert.match(note, /^Note: idempotent replay/);
   assert.match(note, /appPassword/);
-  assert.match(note, /does not change the app's admin password/);
-  assert.match(note, /login is root/);
+  // appLogin admin: a web login, whose first password a root password reset does not change.
+  assert.match(note, /was also the first password of the app login in appLogin/);
+  assert.match(note, /does not change that app login's password/);
+  assert.ok(!/admin password/.test(note), note);
   assert.ok(!/reset the password/.test(note), note);
   assert.deepEqual(calls, [`GET ${LISTINGS_PATH}`, 'POST /v1/services']);
+});
+
+test('deploy_service: a replay with appLogin root says the page takes the current root password', async () => {
+  const { rootPassword: _r, ...noPassword } = APP_ORDER;
+  const result = await deployService.handler(replayClient({ ...APP_RESULT, appLogin: 'root' }), { ...noPassword, confirm: true });
+  const note = textOf(result);
+  assert.match(note, /^Note: idempotent replay/);
+  assert.match(note, /page at appUrl takes the server's current root password/);
+  assert.match(note, /app's own secret/);
+  assert.match(note, /reset_service_password/);
+  assert.ok(!/first password|admin password|recovered only on the server/.test(note), note);
+});
+
+test('deploy_service: a replay without appLogin keeps a generic note that covers both kinds of login', async () => {
+  const { rootPassword: _r, ...noPassword } = APP_ORDER;
+  const { appLogin: _l, ...noLogin } = APP_RESULT;
+  const result = await deployService.handler(replayClient(noLogin), { ...noPassword, confirm: true });
+  const note = textOf(result);
+  assert.match(note, /^Note: idempotent replay/);
+  assert.match(note, /reset_service_password/);
+  assert.match(note, /web login of its own/);
+  assert.match(note, /recovered only on the server/);
+  assert.match(note, /whose login is root/);
+  assert.ok(!/admin password/.test(note), note);
 });
 
 test('deploy_service: an app name longer than 64 characters is refused before any request', async () => {

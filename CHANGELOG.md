@@ -2,6 +2,30 @@
 
 All notable changes to `@rarecloudio/mcp-server` are recorded here.
 
+## 0.10.1 (2026-12-04)
+
+Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
+`idempotency_key`. No tool was added, renamed or removed.
+
+### Fixed: what the order password opens on a one-click app
+
+- `deploy_service` no longer calls the order password "the app's admin
+  password". It is the server's root password; for an app with a web login of
+  its own (`appLogin` a username or an email) it is also that login's first
+  password; for an app whose `appLogin` is `root` (GitHub Runner, GitLab Runner,
+  Qdrant) it opens a page on the server, and the app's own secret (such as
+  Qdrant's API key) is made on the server and shown on that page, never
+  returned by the API. The tool description, the `rootPassword` and `app` field
+  descriptions and the README say so, as the API contract and the CLI do.
+- When an app order returns a generated `appPassword`, the result now adds a
+  short note after the order answer that follows `appLogin` (web login, `root`,
+  or no login), the way `rarecloud server create` prints it. An answer without
+  `appLogin` gets the root password text only.
+- The replay note for an app order whose `appPassword` was omitted now follows
+  the replayed answer's `appLogin`: a web login cannot get its first password
+  back from a root password reset, while a `root` login's page takes the current
+  root password. Without `appLogin` the note covers both cases.
+
 ## 0.10.0 (2026-11-30)
 
 Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
