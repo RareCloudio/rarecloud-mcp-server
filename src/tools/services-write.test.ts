@@ -1101,7 +1101,7 @@ test('deploy_service: the description says what appPassword opens, by appLogin',
   assert.match(d, /When appLogin is root, appUrl is a page on the server that takes this password/);
   assert.match(d, /app's own secret \(such as Qdrant's API key or PostgreSQL's database password\) is made on the server/);
   assert.match(d, /never returned by the API/);
-  assert.match(d, /No appLogin \(e\.g\. Docker\) means SSH as root/);
+  assert.match(d, /No appLogin usually means no app login \(e\.g\. Docker, SSH as root\); the plan card's apps\[\]\.login or get_service app\.login settles it/);
   assert.ok(!d.includes('—'));
 });
 
@@ -1109,8 +1109,12 @@ test('deploy_service: rootPassword says it is the first password of a web login 
   const d = (deployService.inputSchema.properties as Record<string, { description?: string }>).rootPassword.description ?? '';
   assert.ok(!/admin password/.test(d), d);
   assert.match(d, /first password of the app's own web login \(appLogin a username or an email\)/);
-  assert.match(d, /when appLogin is root it opens a page on the server instead/);
+  assert.match(d, /\(appLogin in the answer\) is root it opens a page on the server instead/);
   assert.match(d, /app's own secret/);
+  // The contract's full rules, so an agent never makes up a password the API refuses.
+  assert.match(d, /one uppercase letter, one digit, and a lowercase letter or one of ! # \$ % \* \? @ \^ _/);
+  // Before ordering, the agent knows the login from the plan card, not from the answer.
+  assert.match(d, /the card's login \(appLogin in the answer\)/);
   assert.ok(!d.includes('—'));
 });
 
@@ -1129,7 +1133,8 @@ test('deploy_service: a generated appPassword gets a note that follows appLogin,
     // A root login: a page on the server takes the root password and shows the app's own secret.
     [{ appLogin: 'root' }, /appLogin root means the page at appUrl takes it.*app's own secret.*never returned by the API/, /first password/],
     // No appLogin (Docker, or an older API): the generic text, the root password only.
-    [{ appLogin: undefined }, /^appPassword is the server's root password\. It is shown only once/, /first password|own secret/],
+    // A missing appLogin usually means no login, but the contract also leaves it out when an email could not be read.
+    [{ appLogin: undefined }, /^appPassword is the server's root password\..*usually means the app has no login of its own.*apps\[\]\.login.*app\.login/, /own secret/],
   ];
   for (const [login, want, notWant] of cases) {
     const { client } = appClient([APP_CARD], { ...APP_RESULT, ...login, appPassword: 'Gen3rated-pass-xyz' });

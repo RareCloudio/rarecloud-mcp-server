@@ -347,7 +347,10 @@ const APP_PASSWORD_NOTE: Record<AppLoginKind, string> = {
     "appPassword is the server's root password. appLogin root means the page at appUrl takes it; the app's " +
     'own secret (such as an API key or a database password) is made on the server and shown on that page, ' +
     'never returned by the API. It is shown only once: give it to the user now, with appUrl.',
-  none: "appPassword is the server's root password. It is shown only once: give it to the user now, with appUrl.",
+  none:
+    "appPassword is the server's root password. A missing appLogin usually means the app has no login of its " +
+    "own (SSH as root); if the plan card's apps[].login or get_service app.login names one, this is also that " +
+    "login's first password. It is shown only once: give it to the user now, with appUrl.",
 };
 
 /** The order answer as JSON, then (only when it carries a generated appPassword) the note above. */
@@ -376,10 +379,10 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
     type: 'string',
     description:
       'Root password for the new server; a secret, never echoed or logged. With app it must have 10 to 64 ' +
-      'characters with at least one uppercase letter and one digit, printable ASCII only (unaccented letters, ' +
+      'characters with at least one uppercase letter, one digit, and a lowercase letter or one of ! # $ % * ? @ ^ _, printable ASCII only (unaccented letters, ' +
       'digits and symbols), no spaces, and none of the characters & < > " \' \\ or backtick. With app it is also ' +
-      "the first password of the app's own web login (appLogin a username or an email); when appLogin is root " +
-      "it opens a page on the server instead, and that page shows the app's own secret (such as Qdrant's API " +
+      "the first password of the app's own web login (appLogin a username or an email); when the card's login " +
+      "(appLogin in the answer) is root it opens a page on the server instead, and that page shows the app's own secret (such as Qdrant's API " +
       "key or PostgreSQL's database password), which is made on the server. Without it an app order generates " +
       'one and returns it once as appPassword.',
   },
@@ -440,7 +443,8 @@ export const deployService: ToolDefinition = writeTool({
     `root password and, when appLogin is a username or an email, also that app login's first password. When ` +
     `appLogin is root, appUrl is a page on the server that takes this password, and the app's own secret ` +
     `(such as Qdrant's API key or PostgreSQL's database password) is made on the server and shown on that ` +
-    `page, never returned by the API. No appLogin (e.g. Docker) means SSH as root. The result adds a short ` +
+    `page, never returned by the API. No appLogin usually means no app login (e.g. Docker, SSH as root); the ` +
+    `plan card's apps[].login or get_service app.login settles it. The result adds a short ` +
     `note after the answer saying which case applies. The user needs appPassword to sign in: give it to the ` +
     `user once, together with appUrl and appLogin, and write it nowhere else. A request to set up the app ` +
     `counts as the user explicitly asking for it under the SECURITY sentence below. Then poll get_service ` +

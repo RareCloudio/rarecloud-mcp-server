@@ -9,6 +9,12 @@ Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
 
 ### Fixed: what the order password opens on a one-click app
 
+- The `rootPassword` rules now list every rule the API checks: besides one
+  uppercase letter and one digit, a lowercase letter or one of
+  `! # $ % * ? @ ^ _`. Before, an agent could make up a password that met every
+  stated rule and still got a 400.
+- A missing `appLogin` is described as "usually no app login", with the plan
+  card's `apps[].login` or `get_service` `app.login` as the way to be sure.
 - `deploy_service` no longer calls the order password "the app's admin
   password". It is the server's root password; for an app with a web login of
   its own (`appLogin` a username or an email) it is also that login's first
