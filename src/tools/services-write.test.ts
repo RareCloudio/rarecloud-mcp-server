@@ -1134,7 +1134,7 @@ test('deploy_service: a generated appPassword gets a note that follows appLogin,
     [{ appLogin: 'root' }, /appLogin root means the page at appUrl takes it.*app's own secret.*never returned by the API/, /first password/],
     // No appLogin (Docker, or an older API): the generic text, the root password only.
     // A missing appLogin usually means no login, but the contract also leaves it out when an email could not be read.
-    [{ appLogin: undefined }, /^appPassword is the server's root password\..*usually means the app has no login of its own.*apps\[\]\.login.*app\.login/, /own secret/],
+    [{ appLogin: undefined }, /^appPassword is the server's root password\..*usually means the app has no login of its own.*apps\[\]\.login.*app\.login names a web login \(not root\)/, /own secret/],
   ];
   for (const [login, want, notWant] of cases) {
     const { client } = appClient([APP_CARD], { ...APP_RESULT, ...login, appPassword: 'Gen3rated-pass-xyz' });
@@ -1189,6 +1189,8 @@ test('deploy_service: a replay of an app order that omits appPassword explains w
   // appLogin admin: a web login, whose first password a root password reset does not change.
   assert.match(note, /was also the first password of the app login in appLogin/);
   assert.match(note, /does not change that app login's password/);
+  assert.match(note, /set_service_password/);
+  assert.ok(!/reset_service_password/.test(note), note);
   assert.ok(!/admin password/.test(note), note);
   assert.ok(!/reset the password/.test(note), note);
   assert.deepEqual(calls, [`GET ${LISTINGS_PATH}`, 'POST /v1/services']);
@@ -1201,7 +1203,9 @@ test('deploy_service: a replay with appLogin root says the page takes the curren
   assert.match(note, /^Note: idempotent replay/);
   assert.match(note, /page at appUrl takes the server's current root password/);
   assert.match(note, /app's own secret/);
-  assert.match(note, /reset_service_password/);
+  // An app runs on a legacy VPS, whose root password is set with set_service_password (reset is cloud VM only).
+  assert.match(note, /set_service_password/);
+  assert.ok(!/reset_service_password/.test(note), note);
   assert.ok(!/first password|admin password|recovered only on the server/.test(note), note);
 });
 
@@ -1211,11 +1215,24 @@ test('deploy_service: a replay without appLogin keeps a generic note that covers
   const result = await deployService.handler(replayClient(noLogin), { ...noPassword, confirm: true });
   const note = textOf(result);
   assert.match(note, /^Note: idempotent replay/);
-  assert.match(note, /reset_service_password/);
+  assert.match(note, /set_service_password/);
+  assert.ok(!/reset_service_password/.test(note), note);
   assert.match(note, /web login of its own/);
   assert.match(note, /recovered only on the server/);
   assert.match(note, /whose login is root/);
   assert.ok(!/admin password/.test(note), note);
+});
+
+test('deploy_service: a replay of an app ordered by raw configOptions (no app) still gets the app note', async () => {
+  const { rootPassword: _r, app: _a, ...noApp } = APP_ORDER;
+  const result = await deployService.handler(replayClient({ ...APP_RESULT, appLogin: 'root' }), {
+    ...noApp,
+    configOptions: { '14': '405' },
+    confirm: true,
+  });
+  const note = textOf(result);
+  assert.match(note, /^Note: idempotent replay/);
+  assert.match(note, /page at appUrl takes the server's current root password/);
 });
 
 test('deploy_service: an app name longer than 64 characters is refused before any request', async () => {

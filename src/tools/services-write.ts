@@ -309,8 +309,9 @@ const WEB_LOGIN_RECOVERY =
   "password, then the app's own reset steps) or by reinstalling the server with their approval.";
 
 /** The replay note for an app order: what a lost appPassword means, by the answer's appLogin. */
-function appReplayNote(args: DeployArgs, info: ReplayInfo, data: unknown): string | undefined {
-  if (args.app === undefined || !info.secretsOmittedOnReplay.includes('appPassword')) return undefined;
+function appReplayNote(_args: DeployArgs, info: ReplayInfo, data: unknown): string | undefined {
+  // Only an app order omits appPassword, also one placed by raw configOptions without `app`.
+  if (!info.secretsOmittedOnReplay.includes('appPassword')) return undefined;
   const head =
     'Note: idempotent replay. The API answered with the stored result of an earlier identical request with ' +
     'the same Idempotency-Key; the operation ran once, not again. secretsOmittedOnReplay: ' +
@@ -319,19 +320,19 @@ function appReplayNote(args: DeployArgs, info: ReplayInfo, data: unknown): strin
   switch (appLoginKind(data)) {
     case 'web':
       return (
-        `${head} It was also the first password of the app login in appLogin. Resetting the root password ` +
-        "(reset_service_password) gives a new root password but does not change that app login's password: " +
+        `${head} It was also the first password of the app login in appLogin. Setting a new root password ` +
+        "(set_service_password) does not change that app login's password: " +
         WEB_LOGIN_RECOVERY
       );
     case 'root':
       return (
         `${head} The page at appUrl takes the server's current root password and shows the app's own secret, ` +
-        'so resetting the root password (reset_service_password) is enough to sign in again.'
+        'so setting a new root password (set_service_password) is enough to sign in again.'
       );
     default:
       return (
-        `${head} Resetting the root password (reset_service_password) gives a new root password. For an app ` +
-        "whose login is root, or with no login (SSH as root), that is enough. For an app with a web login of " +
+        `${head} Setting a new root password (set_service_password) is enough for an app ` +
+        "whose login is root, or with no login (SSH as root). For an app with a web login of " +
         "its own (a username or an email), it does not change that login's password: " +
         WEB_LOGIN_RECOVERY
       );
@@ -349,7 +350,7 @@ const APP_PASSWORD_NOTE: Record<AppLoginKind, string> = {
     'never returned by the API. It is shown only once: give it to the user now, with appUrl.',
   none:
     "appPassword is the server's root password. A missing appLogin usually means the app has no login of its " +
-    "own (SSH as root); if the plan card's apps[].login or get_service app.login names one, this is also that " +
+    "own (SSH as root); if the plan card's apps[].login or get_service app.login names a web login (not root), this is also that " +
     "login's first password. It is shown only once: give it to the user now, with appUrl.",
 };
 
@@ -383,7 +384,8 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
       'digits and symbols), no spaces, and none of the characters & < > " \' \\ or backtick. With app it is also ' +
       "the first password of the app's own web login (appLogin a username or an email); when the card's login " +
       "(appLogin in the answer) is root it opens a page on the server instead, and that page shows the app's own secret (such as Qdrant's API " +
-      "key or PostgreSQL's database password), which is made on the server. Without it an app order generates " +
+      "key or PostgreSQL's database password), which is made on the server; with no app login (Docker) it is only " +
+      "the root password. Without it an app order generates " +
       'one and returns it once as appPassword.',
   },
   k8sVersion: { type: 'string', description: 'cloud-k8s: version from list_kubernetes_versions.' },
