@@ -11,19 +11,29 @@ import { z } from 'zod';
 import { type ToolDefinition } from './types.js';
 import { writeTool, encodeSegment } from './factories.js';
 
-const SERVICE_ID = { type: 'string', minLength: 1, description: 'Cloud VM service_id from list_services.' } as const;
+const SERVICE_ID = {
+  type: 'string',
+  minLength: 1,
+  description: 'Cloud VM (UUID) or legacy VPS (numeric) service_id from list_services.',
+} as const;
+
+const RDNS_RETRY_NOTE =
+  ` Only one reverse DNS change runs at a time per VPS: a 503 saying "Reverse DNS is busy for this server ` +
+  `right now. Nothing was changed; try again in a few seconds." carries Retry-After and changed nothing ` +
+  `(safe to retry after Retry-After seconds). Any other 503 or a 502 may follow a write that was already ` +
+  `sent: read the current record with get_service_rdns before retrying.`;
 
 export const setServiceRdns: ToolDefinition = writeTool({
   name: 'set_service_rdns',
   description:
-    `Set the reverse DNS (PTR) record of a cloud VM's primary public IPv4 address, e.g. mail.example.com ` +
-    `for a mail server. Requires scope services:write. service_id is the cloud VM; hostname is 1-254 chars ` +
-    `and should also resolve forward (A record) to the VM's IP. Replaces any existing record. Returns the ` +
-    `ip and hostname.`,
+    `Set the reverse DNS (PTR) record of a cloud VM or legacy VPS's primary public IPv4 address, e.g. ` +
+    `mail.example.com for a mail server. Requires scope services:write. service_id is the cloud VM (UUID) or ` +
+    `legacy VPS (numeric ID); hostname is 1-254 chars and should also resolve forward (A record) to the ` +
+    `server's IP. Replaces any existing record. Returns the ip and hostname.` + RDNS_RETRY_NOTE,
   method: 'PUT',
   safety: {
     kind: 'disruptive',
-    reason: "replaces the reverse DNS record of the VM's public IP; mail servers that check it see the new name, and a wrong one can get the VM's mail rejected",
+    reason: "replaces the reverse DNS record of the server's public IP; mail servers that check it see the new name, and a wrong one can get the server's mail rejected",
   },
   input: z.object({ service_id: z.string().min(1), hostname: z.string().trim().min(1).max(254) }).strict(),
   inputSchema: {
@@ -42,12 +52,12 @@ export const setServiceRdns: ToolDefinition = writeTool({
 export const deleteServiceRdns: ToolDefinition = writeTool({
   name: 'delete_service_rdns',
   description:
-    `Remove the reverse DNS (PTR) record of a cloud VM's primary public IPv4 address. Requires scope ` +
-    `services:write. service_id is the cloud VM.`,
+    `Remove the reverse DNS (PTR) record of a cloud VM or legacy VPS's primary public IPv4 address. ` +
+    `Requires scope services:write. service_id is the cloud VM (UUID) or legacy VPS (numeric ID).` + RDNS_RETRY_NOTE,
   method: 'DELETE',
   safety: {
     kind: 'disruptive',
-    reason: "removes the reverse DNS record of the VM's public IP; mail servers that check it may reject the VM's mail until a record is set again",
+    reason: "removes the reverse DNS record of the server's public IP; mail servers that check it may reject the server's mail until a record is set again",
   },
   input: z.object({ service_id: z.string().min(1) }).strict(),
   inputSchema: {

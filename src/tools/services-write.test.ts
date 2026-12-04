@@ -1243,6 +1243,32 @@ test('deploy_service: an app name longer than 64 characters is refused before an
   assert.deepEqual(calls, []);
 });
 
+test('deploy_service: generated serverPassword on plain Windows VPS adds one-time note and replay note names set_service_password', async () => {
+  const { app: _a, rootPassword: _r, ...winOrder } = APP_ORDER;
+  const { client } = appClient([APP_CARD], { serviceId: '99', serverPassword: 'Win-Gen-Pass-99' });
+  const fresh = await deployService.handler(client, { ...winOrder, confirm: true });
+  assert.equal(fresh.isError, undefined, textOf(fresh));
+  assert.equal(fresh.content.length, 2);
+  const note = (fresh.content[1] as { text: string }).text;
+  assert.match(note, /serverPassword is the Windows server's generated password/);
+  assert.ok(!note.includes('Win-Gen-Pass-99'));
+  assert.ok(!note.includes('—'));
+
+  const replay = {
+    async get() { return [APP_CARD]; },
+    async post(_p: string, _b: unknown, opts?: { idempotent?: { onReplay?: (i: { secretsOmittedOnReplay: string[] }) => void } }) {
+      opts?.idempotent?.onReplay?.({ secretsOmittedOnReplay: ['serverPassword'] });
+      return { serviceId: '99' };
+    },
+  } as unknown as RareCloudClient;
+  const replayed = await deployService.handler(replay, { ...winOrder, confirm: true });
+  const rnote = textOf(replayed);
+  assert.match(rnote, /^Note: idempotent replay/);
+  assert.match(rnote, /serverPassword/);
+  assert.match(rnote, /set_service_password/);
+  assert.ok(!rnote.includes('—'));
+});
+
 test('deploy_service: with app, an unknown property is still refused', async () => {
   const { client, calls } = fakeWriteClient();
   const result = await deployService.handler(client, { ...APP_ORDER, appName: 'nextcloud', confirm: true });

@@ -305,3 +305,23 @@ test('set_service_rdns: hostname bounds 1-254; no IP input exists', async () => 
   const result = await setServiceRdns.handler(client, { service_id: VM, hostname: 'mail.example.com', ip: '1.2.3.4', confirm: true });
   assert.equal(result.isError, true, 'an ip argument is rejected (strict schema)');
 });
+
+test('rdns tools: work for legacy VPS numeric ids and document 503 busy vs other 503/502 retry guidance', async () => {
+  const { client, calls } = fakeClient(() => ({ ip: '203.0.113.10', hostname: 'mail.example.com' }));
+  await getServiceRdns.handler(client, { service_id: '12345' });
+  await setServiceRdns.handler(client, { service_id: '12345', hostname: 'mail.example.com', confirm: true });
+  await deleteServiceRdns.handler(client, { service_id: '12345', confirm: true });
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), [
+    'GET /v1/services/12345/rdns',
+    'PUT /v1/services/12345/rdns',
+    'DELETE /v1/services/12345/rdns',
+  ]);
+  for (const tool of [getServiceRdns, setServiceRdns, deleteServiceRdns]) {
+    assert.match(tool.description, /legacy VPS/);
+  }
+  for (const tool of [setServiceRdns, deleteServiceRdns]) {
+    assert.match(tool.description, /Reverse DNS is busy for this server right now/);
+    assert.match(tool.description, /Retry-After/);
+    assert.match(tool.description, /get_service_rdns before retrying/);
+  }
+});
