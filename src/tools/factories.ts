@@ -328,8 +328,11 @@ export interface WriteToolOptions<S extends z.ZodTypeAny> {
    * error: the message goes first, the answer itself follows unchanged.
    */
   checkResponse?: (args: z.infer<S>, data: unknown) => string | undefined;
-  /** Tool-specific replay note; return undefined to keep the standard one. */
-  describeReplay?: (args: z.infer<S>, info: ReplayInfo) => string | undefined;
+  /**
+   * Tool-specific replay note; return undefined to keep the standard one.
+   * `data` is the replayed answer (without the secrets the API left out).
+   */
+  describeReplay?: (args: z.infer<S>, info: ReplayInfo, data: unknown) => string | undefined;
 }
 
 export function writeTool<S extends z.ZodTypeAny>(
@@ -439,7 +442,7 @@ export function writeTool<S extends z.ZodTypeAny>(
           result = { content: [{ type: 'text', text: `Error: ${problem}` }, ...result.content], isError: true };
         }
         if (!replay) return result;
-        const note = opts.describeReplay?.(parsed.data, replay) ?? replayNote(replay);
+        const note = opts.describeReplay?.(parsed.data, replay, data) ?? replayNote(replay);
         return { ...result, content: [{ type: 'text', text: note }, ...result.content] };
       } catch (e) {
         if (e instanceof APIError) return errorResult(opts.describeApiError?.(e) ?? e.message);
