@@ -321,7 +321,20 @@ test('rdns tools: work for legacy VPS numeric ids and document 503 busy vs other
   }
   for (const tool of [setServiceRdns, deleteServiceRdns]) {
     assert.match(tool.description, /Reverse DNS is busy for this server right now/);
-    assert.match(tool.description, /Retry-After/);
+    assert.match(tool.description, /BACKEND_UNAVAILABLE \(503\)/);
+    assert.match(tool.description, /BACKEND_BAD_RESPONSE \(502\)/);
     assert.match(tool.description, /get_service_rdns before retrying/);
   }
+  const busyClient = fakeClient(() => {
+    throw new APIError(
+      { code: 'BACKEND_UNAVAILABLE', message: 'Reverse DNS is busy for this server right now. Nothing was changed; try again in a few seconds.' },
+      { status: 503, retryAfterSeconds: 5 },
+    );
+  }).client;
+  const setErr = await setServiceRdns.handler(busyClient, { service_id: '12345', hostname: 'mail.example.com', confirm: true });
+  assert.equal(setErr.isError, true);
+  assert.match(textOf(setErr), /Retry after 5s\./);
+  const delErr = await deleteServiceRdns.handler(busyClient, { service_id: '12345', confirm: true });
+  assert.equal(delErr.isError, true);
+  assert.match(textOf(delErr), /Retry after 5s\./);
 });

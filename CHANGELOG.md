@@ -39,17 +39,20 @@ Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take
 ### Updated: legacy VPS API parity (1 Dec release)
 
 - `get_service_rdns`, `set_service_rdns`, and `delete_service_rdns` now document
-  legacy VPS (numeric service ID) support alongside cloud VMs (UUID), and explain
-  503 busy/lock (`Retry-After`, safe to retry) vs other 503/502 responses (read
-  `get_service_rdns` first before retrying).
+  legacy VPS (numeric service ID) support alongside cloud VMs (UUID), explain
+  `BACKEND_UNAVAILABLE` (503) busy/lock vs other 503/502 responses (read
+  `get_service_rdns` before retrying), and surface `Retry-After` seconds on
+  error.
 - `list_services` now accepts optional `include: "power"` to load live
   `powerStatus` (`running`, `stopped`, `unknown`) on active legacy VPS rows.
-- `get_provisioning_state` documents the legacy VPS `build` states (`building`,
-  `ready`, `failed`, `unknown`) and the stricter `provisioned` ("built") meaning.
+- `get_provisioning_state` documents the legacy VPS `build` states (`pending`,
+  `building`, `ready`, `failed`, `unknown`) and the stricter `provisioned`
+  ("built") meaning.
 - `deploy_service` and `check_order` document legacy VPS OS validation rules on
-  `imageId`, custom-field filtering on `customFields`, one-time `serverPassword`
-  handling (with a one-time note and `set_service_password` replay guidance) for
-  plain Windows VPS orders without `rootPassword`, and optional `warning`.
+  `imageId` and custom-field filtering on `customFields`.
+- `deploy_service` documents one-time `serverPassword` handling (with a one-time
+  note, `warning` caveat, and `set_service_password` replay guidance) for plain
+  Windows VPS orders without `rootPassword`.
 
 ## 0.10.0 (2026-11-30)
 

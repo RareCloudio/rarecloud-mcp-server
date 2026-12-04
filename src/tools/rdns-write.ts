@@ -1,13 +1,15 @@
 // Reverse DNS WRITE tools (API: PUT/DELETE /v1/services/:id/rdns in
-// api/src/routes/v1-services.ts). Scope services:write. The request never names
-// an IP: the API derives the VM's primary public IPv4 server-side.
+// api/src/routes/v1-services.ts). Works for both cloud VMs (UUID) and legacy
+// VPS (numeric service ID). Scope services:write. The request never names an
+// IP: the API derives the server's primary public IPv4 server-side.
 //
 // Both are `disruptive` (gated, destructiveHint): the PTR record is live DNS
-// that other mail servers check, so a wrong or missing name can get the VM's
-// mail rejected, but it is reversible by setting the record again (the same
-// classification as set_domain_dns).
+// that other mail servers check, so a wrong or missing name can get the
+// server's mail rejected, but it is reversible by setting the record again
+// (the same classification as set_domain_dns).
 
 import { z } from 'zod';
+import { type APIError } from '../client.js';
 import { type ToolDefinition } from './types.js';
 import { writeTool, encodeSegment } from './factories.js';
 
@@ -18,10 +20,14 @@ const SERVICE_ID = {
 } as const;
 
 const RDNS_RETRY_NOTE =
-  ` Only one reverse DNS change runs at a time per VPS: a 503 saying "Reverse DNS is busy for this server ` +
-  `right now. Nothing was changed; try again in a few seconds." carries Retry-After and changed nothing ` +
-  `(safe to retry after Retry-After seconds). Any other 503 or a 502 may follow a write that was already ` +
-  `sent: read the current record with get_service_rdns before retrying.`;
+  ` Only one reverse DNS change runs at a time per VPS: a BACKEND_UNAVAILABLE (503) saying "Reverse DNS is ` +
+  `busy for this server right now. Nothing was changed; try again in a few seconds." changed nothing (safe ` +
+  `to retry after the suggested wait, or a few seconds). Any other BACKEND_UNAVAILABLE (503) or a ` +
+  `BACKEND_BAD_RESPONSE (502) may follow a write that was already sent: read the current record with ` +
+  `get_service_rdns before retrying.`;
+
+const describeRdnsError = (e: APIError): string =>
+  e.retryAfterSeconds !== undefined ? `${e.message} Retry after ${e.retryAfterSeconds}s.` : e.message;
 
 export const setServiceRdns: ToolDefinition = writeTool({
   name: 'set_service_rdns',
@@ -47,6 +53,7 @@ export const setServiceRdns: ToolDefinition = writeTool({
   },
   buildPath: (a) => `/v1/services/${encodeSegment(a.service_id, 'service_id')}/rdns`,
   buildBody: (a) => ({ hostname: a.hostname }),
+  describeApiError: describeRdnsError,
 });
 
 export const deleteServiceRdns: ToolDefinition = writeTool({
@@ -67,4 +74,5 @@ export const deleteServiceRdns: ToolDefinition = writeTool({
     additionalProperties: false,
   },
   buildPath: (a) => `/v1/services/${encodeSegment(a.service_id, 'service_id')}/rdns`,
+  describeApiError: describeRdnsError,
 });

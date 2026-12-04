@@ -11,7 +11,7 @@ export const listServices: ToolDefinition = defineReadTool({
   name: 'list_services',
   description: 'List all services in the authenticated account: VPS servers, cloud VMs, proxies, hosting, domains. Returns each service\'s id, kind, name, status, IPv4, region, specs, billing cycle, and apiAccess ("full", or "read_only" when the user made it read-only for agents and API tokens: no tool can change it, see list_api_access; missing means "full"). Use to answer "what do I have running?" or to find a service ID for follow-up calls.' +
     ' If the response carries an X-Partial-Results header, the list is incomplete: the named categories (for example cloud-vm) could not be loaded right now; those resources still exist and are not deleted, so retry in a minute instead of treating them as gone.' +
-    ' status is one of: pending/provisioning (being built), active, suspended (unpaid: billing suspended it), hibernated (stopped on purpose, not unpaid), deleting, terminating, error (statusReason says why). For a cloud VM, powerStatus tells whether it is running, stopped, or unknown. For an active legacy VPS, powerStatus is returned only when include="power" is passed (omitted by default to avoid extra per-VPS lookups).',
+    ' status is one of: pending/provisioning (being built), active, suspended (unpaid: billing suspended it), hibernated (stopped on purpose, not unpaid), deleting, terminating, error (statusReason says why). For a cloud VM, powerStatus tells whether it is running, stopped, or unknown. For an active legacy VPS, powerStatus is returned only when include="power" is passed (omitted by default: it makes the list slower; values can be up to 30 seconds old, and unknown never means running).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -145,12 +145,13 @@ export const getProvisioningState: ToolDefinition = defineReadTool({
     'Setup state of a new or rebuilding service: whether its order is paid, whether it is provisioned/built, ' +
     'and whether provisioning looks stuck. Works for legacy VPS ids (numeric) and cloud VM ids (UUID). ' +
     'For a legacy VPS, status turns "active" as soon as the build starts while provisioned stays false until ' +
-    'the build finishes, and the response carries build: "building" (OS install/rebuild in progress; stuck ' +
-    'becomes true past 90 minutes while build stays "building"), "ready" (built and usable), "failed" (with ' +
-    'stuck: true; create or rebuild ended in an error and is not retried automatically), or "unknown" (panel ' +
-    'did not answer; keep polling for about 30 seconds). Wait on this tool after deploy_service rather than ' +
-    'treating status "active" as ready. An active service without build (not a panel-managed VPS) is ready. ' +
-    'The service_id comes from list_services.',
+    'the build finishes, and the response carries build: "pending" (no server id yet; keep polling), ' +
+    '"building" (OS install/rebuild in progress; stuck becomes true past 90 minutes or when the build stopped ' +
+    'making progress while build stays "building"; a running server past the 90-minute limit counts as ' +
+    '"ready"), "ready" (built and usable), "failed" (with stuck: true; create or rebuild ended in an error ' +
+    'and is not retried automatically), or "unknown" (panel did not answer; keep polling for about 30 ' +
+    'seconds). Wait on this tool after deploy_service rather than treating status "active" as ready. An active ' +
+    'service without build (not a panel-managed VPS) is ready. The service_id comes from list_services.',
   inputSchema: {
     type: 'object',
     properties: {

@@ -366,15 +366,21 @@ const SERVER_PASSWORD_NOTE =
   "serverPassword is the Windows server's generated password. It is shown only once: give it to the user " +
   'now and write it nowhere else.';
 
+const PASSWORD_WARNING_SUFFIX =
+  ' The server may not accept this password (see warning); offer set_service_password.';
+
 /** The order answer as JSON, then (only when it carries a generated appPassword or serverPassword) a short note. */
 function deployResult(data: unknown): ToolCallResult {
   const result = jsonResult(data);
-  const d = typeof data === 'object' && data !== null ? (data as { appPassword?: unknown; serverPassword?: unknown }) : {};
+  const d = typeof data === 'object' && data !== null
+    ? (data as { appPassword?: unknown; serverPassword?: unknown; warning?: unknown })
+    : {};
+  const warn = typeof d.warning === 'string' && d.warning.trim() !== '' ? PASSWORD_WARNING_SUFFIX : '';
   if (typeof d.appPassword === 'string' && d.appPassword !== '') {
-    return { ...result, content: [...result.content, { type: 'text', text: APP_PASSWORD_NOTE[appLoginKind(data)] }] };
+    return { ...result, content: [...result.content, { type: 'text', text: APP_PASSWORD_NOTE[appLoginKind(data)] + warn }] };
   }
   if (typeof d.serverPassword === 'string' && d.serverPassword !== '') {
-    return { ...result, content: [...result.content, { type: 'text', text: SERVER_PASSWORD_NOTE }] };
+    return { ...result, content: [...result.content, { type: 'text', text: SERVER_PASSWORD_NOTE + warn }] };
   }
   return result;
 }
@@ -434,9 +440,11 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
   customFields: {
     type: 'object',
     description:
-      'Optional plan custom fields. A legacy VPS order forwards only the product\'s Operating System (checked ' +
+      "Optional plan custom fields. A legacy VPS order forwards only the product's Operating System (checked " +
       'like imageId) and SSH key fields; any other product forwards only customer-visible custom fields. ' +
-      'Internal or unrecognised keys are dropped.',
+      'Internal or unrecognised keys are dropped, and sending two keys that name one field (such as "5" and ' +
+      '"05") is refused. If the plan details cannot be read, an order sending customFields is refused with ' +
+      '503 BACKEND_UNAVAILABLE and nothing is placed.',
   },
   payWith: { type: 'string' },
   app: {
