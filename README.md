@@ -2,7 +2,39 @@
 
 Model Context Protocol server for the [RareCloud](https://rarecloud.io) API.
 
-Drop into [Claude Code](https://claude.com/claude-code), Claude Desktop, [Cursor](https://cursor.com), or your own MCP client to let AI agents inspect, reason about, and **manage** your RareCloud account: list servers, browse the catalog, check billing, inspect cloud infrastructure, deploy a VM, resize it, attach storage, and more.
+Connect remotely over OAuth at `https://api.rarecloud.io/mcp` (nothing to install) or run this package locally over stdio with `npx` in [Claude Code](https://claude.com/claude-code), Claude Desktop, Google Antigravity, [Cursor](https://cursor.com), or any other MCP client to let AI agents inspect, reason about, and **manage** your RareCloud account: list servers, browse the catalog, check billing, inspect cloud infrastructure, deploy a VM, resize it, attach storage, and more.
+
+## Connect remotely with OAuth (recommended)
+
+You do not need to install Node.js or paste an API token. RareCloud hosts this exact MCP server (all 229 tools, same scopes and `confirm:true` gate) over Streamable HTTP with OAuth 2.1 + PKCE (`S256`), RFC 9728 protected-resource discovery, and RFC 8414 authorization-server discovery at:
+
+```text
+https://api.rarecloud.io/mcp
+```
+
+- **Claude.ai / Claude Desktop:** open **Settings → Connectors → Add custom connector**, paste `https://api.rarecloud.io/mcp`, click **Connect**, and approve the scopes in your browser.
+- **Google Antigravity:** add `https://api.rarecloud.io/mcp` as a remote MCP server and sign in through the browser consent page.
+- **Claude Code:**
+  ```bash
+  claude mcp add --transport http rarecloud https://api.rarecloud.io/mcp
+  ```
+  Then run `/mcp`, pick `rarecloud`, and choose **Authenticate**.
+- **Cursor** (`~/.cursor/mcp.json` or `.cursor/mcp.json`):
+  ```json
+  {
+    "mcpServers": {
+      "rarecloud": {
+        "url": "https://api.rarecloud.io/mcp"
+      }
+    }
+  }
+  ```
+- **Any other remote MCP client (OAuth 2.1):** point it at `https://api.rarecloud.io/mcp` (dynamic client registration at `/oauth/register` and PKCE `S256` are supported).
+- **Headless agents (no browser):** send `Authorization: Bearer rc_pat_...` with `Accept: application/json, text/event-stream` directly to `https://api.rarecloud.io/mcp`.
+
+OAuth connections never grant `tokens:read`, `tokens:write`, or `*`. Every approved app appears in **Dashboard → Account → API tokens** as *Connected app: \<name\>* with a **Disconnect** button that revokes its access and refresh tokens immediately. Unused connections expire after 30 days.
+
+Prefer running locally over stdio (`npx` / global install) or importing as a library? See [Local install (stdio via npx)](#local-install-stdio-via-npx) below. Full guide: [rarecloud.io/resources/docs/mcp-server](https://rarecloud.io/resources/docs/mcp-server/).
 
 ## What it does
 
@@ -305,9 +337,9 @@ The tools: `add_account_ssh_key`, `add_cluster_pool`, `add_firewall_rule`, `add_
 
 For anything outside the 115 write tools, the agent can read, recommend, and generate Terraform/CLI commands. You copy-paste them or run them via [the RareCloud CLI](https://github.com/RareCloudio/rarecloud-cli).
 
-## Install
+## Local install (stdio via npx)
 
-Requires Node.js **21+** (the package's `engines` field). The test suite needs it too: `npm test` passes a glob (`src/**/*.test.ts`) straight to `node --test`, which only gained glob-pattern support in Node 21.
+If you prefer running the server on your own machine over stdio (instead of the hosted remote server at `https://api.rarecloud.io/mcp`), this package requires Node.js **21+** (the package's `engines` field). The test suite needs it too: `npm test` passes a glob (`src/**/*.test.ts`) straight to `node --test`, which only gained glob-pattern support in Node 21.
 
 ```bash
 npm install -g @rarecloudio/mcp-server
@@ -357,7 +389,7 @@ Optional, for self-hosted / staging instances (defaults to `https://api.rareclou
 export RARECLOUD_API_ENDPOINT="https://your-instance.example.com"
 ```
 
-## Use with Claude Desktop
+## Use locally with Claude Desktop (stdio)
 
 Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or `%APPDATA%\Claude\claude_desktop_config.json` (Windows):
 
@@ -377,13 +409,13 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) o
 
 Restart Claude Desktop. The tools become available under the 🔌 menu.
 
-## Use with Claude Code
+## Use locally with Claude Code (stdio)
 
 ```bash
 claude mcp add rarecloud -e RARECLOUD_API_TOKEN=rc_pat_... -- npx -y @rarecloudio/mcp-server
 ```
 
-## Use with Cursor
+## Use locally with Cursor (stdio)
 
 Edit `~/.cursor/mcp.json`:
 
@@ -471,7 +503,7 @@ Tests run on the built-in Node test runner (`node:test`) via `tsx`: no build ste
 - **Writes exist and are gated.** 115 of the 229 tools mutate state. The 88 that spend money, destroy something, disrupt something running, or are security-sensitive require `confirm:true` and make no API call at all without it (see [Safety model](#safety-model)). The remaining 27 are plain (no charge, nothing torn down) and run without confirmation once the token's scope allows them.
 - **No identity/credential/money-movement surface, by design, not by gate.** Password/2FA changes, sub-user invites, payment-method management, API-token management, credit top-up, invoice payment, and affiliate activate/withdraw, and the per-resource API access switch, have no tool here at all: an agent holding even a maximally-scoped token cannot reach them. A registry test pins this exclusion list so a future change can't quietly add one back.
 - The tools that return live credentials (kubeconfigs, proxy endpoint/auth lists, one-time console passwords) carry the standard SECURITY sentence so the agent doesn't echo them back unprompted.
-- Revoke a token at any time: **Dashboard → Account → API tokens**. Revocation is instant, no propagation delay.
+- Disconnect an OAuth connection or revoke a personal token at any time: **Dashboard → Account → API tokens**. Revocation is instant, no propagation delay.
 
 ## License
 
