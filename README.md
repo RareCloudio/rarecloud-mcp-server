@@ -12,7 +12,7 @@ You do not need to install Node.js or paste an API token. RareCloud hosts this e
 https://api.rarecloud.io/mcp
 ```
 
-- **Claude.ai / Claude Desktop:** open **Settings -> Connectors -> Add custom connector**, paste `https://api.rarecloud.io/mcp`, click **Connect**, and approve the scopes in your browser.
+- **Claude.ai / Claude Desktop:** open **Settings → Connectors → Add custom connector**, paste `https://api.rarecloud.io/mcp`, click **Connect**, and approve the scopes in your browser.
 - **Google Antigravity:** add `https://api.rarecloud.io/mcp` as a remote MCP server and sign in through the browser consent page.
 - **Claude Code:**
   ```bash
@@ -32,7 +32,7 @@ https://api.rarecloud.io/mcp
 - **Any other remote MCP client (OAuth 2.1):** point it at `https://api.rarecloud.io/mcp` (dynamic client registration at `/oauth/register` and PKCE `S256` are supported).
 - **Headless agents (no browser):** send `Authorization: Bearer rc_pat_...` with `Accept: application/json, text/event-stream` directly to `https://api.rarecloud.io/mcp`.
 
-OAuth connections never grant `tokens:read`, `tokens:write`, or `*`. Every approved app appears in **Dashboard -> Account -> API tokens** as *Connected app: \<name\>* with a **Disconnect** button that revokes its access and refresh tokens immediately. Unused connections expire after 30 days.
+OAuth connections never grant `tokens:read`, `tokens:write`, or `*`. Every approved app appears in **Dashboard → Account → API tokens** as *Connected app: \<name\>* with a **Disconnect** button that revokes its access and refresh tokens immediately. Unused connections expire after 30 days.
 
 Prefer running locally over stdio (`npx` / global install) or importing as a library? See [Local install (stdio via npx)](#local-install-stdio-via-npx) below. Full guide: [rarecloud.io/resources/docs/mcp-server](https://rarecloud.io/resources/docs/mcp-server/).
 
