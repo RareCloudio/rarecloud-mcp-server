@@ -70,9 +70,11 @@ export const getProxyList = readTool({
   description:
     'List the live proxy endpoints and credentials (ip, port, username, password) for an active proxy service: ' +
     'direct endpoints for ISP fixed-IP plans, and live mobile endpoints plus optional branded statusUrl (current ' +
-    'IP check link) on mobile lines (legacy rotationUrl retires on 2026-12-10 10:00 UTC; use get_proxy_ip_schedule ' +
-    'and set_proxy_ip_schedule instead). For a GB Residential bucket the endpoints live under its proxy-requests ' +
-    'instead (use list_proxy_requests + get_proxy_request_list). The id comes from list_proxies.',
+    'IP check link) on 4G and Multi-SIM mobile lines (legacy rotationUrl retires on 2026-12-10 10:00 UTC; use ' +
+    'get_proxy_ip_schedule and set_proxy_ip_schedule instead). Legacy mobile VPN (mobile-vpn) lines connect via ' +
+    'their VPN config file rather than host:port, so get_proxy_list returns only statusUrl (or legacy rotationUrl ' +
+    'before cutover) and may return an empty list when neither is present. For a GB Residential bucket the endpoints ' +
+    'live under its proxy-requests instead (use list_proxy_requests + get_proxy_request_list). The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   returnsSecret: 'the proxy endpoints with their usernames and passwords',
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/proxy-list`,
@@ -201,10 +203,11 @@ export const getProxyIpSchedule = readTool({
   name: 'get_proxy_ip_schedule',
   description:
     'Get a mobile proxy line\'s IP change schedule: mode ("managed" default/recommended, or "times" for exact ' +
-    'daily change times), enabled (whether a custom daily schedule is active or paused), timeZone (IANA name), ' +
-    'batches ([{id, name}]), times ([{time, batch}]), lastChange / lastChangeBatch, and nextChange / nextChangeBatch. ' +
-    '4G mobile (mobile-4g) and legacy mobile VPN (mobile-vpn) lines only; Multi-SIM (mobile-multisim) rotates ' +
-    'automatically from a pool and answers 409 CONFLICT, and non-mobile proxies answer 400 INVALID_PARAM. ' +
+    'daily change times), enabled (whether a custom daily schedule is active or paused), timeZone (IANA name, or ' +
+    'null when no schedule is saved), batches ([{id, name}]), times ([{time, batch}]), lastChange / lastChangeBatch, ' +
+    'and nextChange / nextChangeBatch. 4G mobile (mobile-4g) and legacy mobile VPN (mobile-vpn) lines only; ' +
+    'Multi-SIM (mobile-multisim) rotates automatically from a pool and answers 409 CONFLICT, an unprovisioned ' +
+    'mobile line also answers 409 CONFLICT, and non-mobile proxies answer 400 INVALID_PARAM. ' +
     'Read-only; update it with set_proxy_ip_schedule. The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/ip-schedule`,

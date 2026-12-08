@@ -693,14 +693,15 @@ const setProxyIpScheduleInput = z
 export const setProxyIpSchedule: ToolDefinition = writeTool({
   name: 'set_proxy_ip_schedule',
   description:
-    `Set how a mobile proxy line changes its IP: either mode "managed" (default and recommended: the network ` +
-    `handles IP changes and switching back preserves saved batch times) or mode "times" (pick 1 to 24 exact daily ` +
-    `24-hour HH:MM change times at least 30 minutes apart including across midnight, grouped into named account ` +
-    `batches in an IANA timeZone; pass enabled:false to pause without losing saved times). At each scheduled time ` +
-    `the IP switches within a minute (start the next batch of accounts 2 minutes later). Requires scope ` +
-    `services:write (${SCOPE_NOTE}). 4G mobile (mobile-4g) and legacy mobile VPN (mobile-vpn) lines only; ` +
-    `Multi-SIM (mobile-multisim) rotates automatically from a pool and returns 409 CONFLICT. Inspect the current ` +
-    `schedule with get_proxy_ip_schedule. id comes from list_proxies.`,
+    `Set how a mobile proxy line changes its IP: either mode "managed" (default and recommended: send only id and ` +
+    `mode; the network handles IP changes and switching back preserves saved batch times) or mode "times" (pick ` +
+    `1 to 24 exact daily 24-hour HH:MM change times at least 30 minutes apart including across midnight, grouped ` +
+    `into named account batches in an IANA timeZone). mode "times" replaces the whole saved schedule: read it with ` +
+    `get_proxy_ip_schedule first and send every batch and time to keep, including when pausing with enabled:false. ` +
+    `At each scheduled time the IP switches within a minute (start the next batch of accounts 2 minutes later). ` +
+    `Requires scope services:write (${SCOPE_NOTE}). 4G mobile (mobile-4g) and legacy mobile VPN (mobile-vpn) lines ` +
+    `only; Multi-SIM (mobile-multisim) rotates automatically from a pool and returns 409 CONFLICT. Inspect the ` +
+    `current schedule with get_proxy_ip_schedule. id comes from list_proxies.`,
   method: 'PUT',
   safety: {
     kind: 'disruptive',
@@ -714,7 +715,9 @@ export const setProxyIpSchedule: ToolDefinition = writeTool({
       mode: {
         type: 'string',
         enum: ['managed', 'times'],
-        description: '"managed" lets the network manage IP changes (keeps saved times); "times" schedules exact daily change times.',
+        description:
+          '"managed" lets the network manage IP changes (send only id and mode; keeps saved times); ' +
+          '"times" replaces the full daily schedule with timeZone, batches, and times.',
       },
       enabled: {
         type: 'boolean',

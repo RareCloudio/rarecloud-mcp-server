@@ -81,13 +81,18 @@ const MUST_SAY: Array<[string, RegExp]> = [
   ['get_proxy_ip_schedule', /lastChangeBatch/],
   ['get_proxy_ip_schedule', /nextChangeBatch/],
   ['get_proxy_ip_schedule', /409 CONFLICT/],
+  ['get_proxy_ip_schedule', /unprovisioned/],
+  ['get_proxy_ip_schedule', /null/],
   ['set_proxy_ip_schedule', /managed/],
   ['set_proxy_ip_schedule', /30 minutes apart/],
   ['set_proxy_ip_schedule', /account batches/],
+  ['set_proxy_ip_schedule', /replaces the whole saved schedule/],
+  ['set_proxy_ip_schedule', /including when pausing with enabled:false/],
   ['get_proxy_auto_rotation', /Deprecated.*2026-12-10 10:00 UTC.*get_proxy_ip_schedule/],
   ['set_proxy_auto_rotation', /Deprecated.*2026-12-10 10:00 UTC.*set_proxy_ip_schedule/],
   ['rotate_proxy', /Deprecated.*2026-12-10 10:00 UTC.*set_proxy_ip_schedule/],
   ['get_proxy_list', /statusUrl/],
+  ['get_proxy_list', /VPN config file/],
 ];
 
 const MUST_NOT_SAY: Array<[string, RegExp]> = [
