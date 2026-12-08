@@ -12,8 +12,9 @@ import {
   checkProxy,
   listProxyReplacementLocations,
   getProxyAutoRotation,
+  getProxyIpSchedule,
 } from './proxies.js';
-import { setProxyAutoRotation, rotateProxy } from './proxies-write.js';
+import { setProxyAutoRotation, rotateProxy, setProxyIpSchedule } from './proxies-write.js';
 import { APIError, type RareCloudClient, type PostOptions } from '../client.js';
 import type { ToolCallResult, ToolDefinition } from './types.js';
 
@@ -59,6 +60,7 @@ const READS: Array<[ToolDefinition, string, string, string]> = [
   [checkProxy, 'check_proxy', 'POST', `/v1/proxies/${PX}/check`],
   [listProxyReplacementLocations, 'list_proxy_replacement_locations', 'GET', `/v1/proxies/${PX}/replacements/locations`],
   [getProxyAutoRotation, 'get_proxy_auto_rotation', 'GET', `/v1/proxies/${PX}/auto-rotation`],
+  [getProxyIpSchedule, 'get_proxy_ip_schedule', 'GET', `/v1/proxies/${PX}/ip-schedule`],
 ];
 
 for (const [tool, name, method, path] of READS) {
@@ -212,6 +214,7 @@ test('proxy extras writes: a traversal id is rejected before any request', async
   for (const [tool, extra] of [
     [setProxyAutoRotation, { enabled: true, intervalMinutes: 30 }],
     [rotateProxy, {}],
+    [setProxyIpSchedule, { mode: 'managed' }],
   ] as Array<[ToolDefinition, Record<string, unknown>]>) {
     const { client, calls } = fakeClient();
     const result = await tool.handler(client, { id: '..', ...extra, confirm: true });
@@ -227,4 +230,132 @@ test('proxy extras writes: an APIError maps to an errorResult', async () => {
   const result = await rotateProxy.handler(client, { id: PX, confirm: true });
   assert.equal(result.isError, true);
   assert.equal(textOf(result), 'Error: [INVALID_PARAM] mobile only');
+});
+
+// ---------------------------------------------------------------------------
+// set_proxy_ip_schedule (PUT /v1/proxies/{id}/ip-schedule, disruptive)
+// ---------------------------------------------------------------------------
+
+test('set_proxy_ip_schedule: closed schema, confirm required, no idempotency_key, services:write, DISRUPTIVE', () => {
+  const t = setProxyIpSchedule;
+  assert.equal(t.name, 'set_proxy_ip_schedule');
+  assert.deepEqual(t.annotations, WRITE_ANN);
+  assert.equal(t.inputSchema.additionalProperties, false);
+  assert.deepEqual([...(t.inputSchema.required ?? [])].sort(), ['confirm', 'id', 'mode']);
+  assert.ok(!('idempotency_key' in t.inputSchema.properties));
+  assert.match(t.description, /services:write/);
+  assert.match(t.description, /Safety: DISRUPTIVE;/);
+});
+
+test('set_proxy_ip_schedule: refuses with NO request without confirm:true', async () => {
+  for (const confirm of [undefined, false]) {
+    const { client, calls } = fakeClient();
+    const args: Record<string, unknown> = { id: PX, mode: 'managed' };
+    if (confirm !== undefined) args.confirm = confirm;
+    const result = await setProxyIpSchedule.handler(client, args);
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /^Error: set_proxy_ip_schedule was NOT executed because it is disruptive/);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('set_proxy_ip_schedule: PUTs { mode: "managed" } when confirmed', async () => {
+  const { client, calls } = fakeClient(() => ({ mode: 'managed', enabled: false, timeZone: null, batches: [], times: [], lastChange: null, lastChangeBatch: null, nextChange: null, nextChangeBatch: null }));
+  const result = await setProxyIpSchedule.handler(client, { id: PX, mode: 'managed', confirm: true });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(calls, [
+    { method: 'PUT', path: `/v1/proxies/${PX}/ip-schedule`, body: { mode: 'managed' }, idempotent: false },
+  ]);
+});
+
+test('set_proxy_ip_schedule: PUTs times schedule with canonicalized IANA timezone, batches, and pause support', async () => {
+  const { client, calls } = fakeClient(() => ({ mode: 'times', enabled: false }));
+  const result = await setProxyIpSchedule.handler(client, {
+    id: PX,
+    mode: 'times',
+    enabled: false,
+    timeZone: 'europe/bucharest',
+    batches: [
+      { id: 'morning', name: 'Morning' },
+      { id: 'night', name: 'Night' },
+    ],
+    times: [
+      { time: '23:45', batch: 'night' },
+      { time: '00:15', batch: 'morning' },
+    ],
+    confirm: true,
+  });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(calls, [
+    {
+      method: 'PUT',
+      path: `/v1/proxies/${PX}/ip-schedule`,
+      body: {
+        mode: 'times',
+        enabled: false,
+        timeZone: 'Europe/Bucharest',
+        batches: [
+          { id: 'morning', name: 'Morning' },
+          { id: 'night', name: 'Night' },
+        ],
+        times: [
+          { time: '23:45', batch: 'night' },
+          { time: '00:15', batch: 'morning' },
+        ],
+      },
+      idempotent: false,
+    },
+  ]);
+});
+
+test('set_proxy_ip_schedule: defaults enabled to true in times mode', async () => {
+  const { client, calls } = fakeClient(() => ({ mode: 'times', enabled: true }));
+  const result = await setProxyIpSchedule.handler(client, {
+    id: PX,
+    mode: 'times',
+    timeZone: 'UTC',
+    batches: [{ id: 'b1', name: 'Batch 1' }],
+    times: [{ time: '08:00', batch: 'b1' }],
+    confirm: true,
+  });
+  assert.equal(result.isError, undefined);
+  assert.equal((calls[0].body as { enabled: boolean }).enabled, true);
+});
+
+test('set_proxy_ip_schedule: rejects invalid timeZone, <30m spacing (incl. midnight wrap), unknown/duplicate batch, >24 times, or extra fields on managed with NO request', async () => {
+  const badCases: Array<[Record<string, unknown>, RegExp]> = [
+    // extra fields on managed
+    [{ mode: 'managed', timeZone: 'UTC' }, /Unrecognized key/i],
+    // invalid time zones (offset, abbrev, nonexistent)
+    [{ mode: 'times', timeZone: '+02:00', batches: [{ id: 'b1', name: 'B1' }], times: [{ time: '08:00', batch: 'b1' }] }, /Invalid IANA time zone/],
+    [{ mode: 'times', timeZone: 'EST', batches: [{ id: 'b1', name: 'B1' }], times: [{ time: '08:00', batch: 'b1' }] }, /Invalid IANA time zone/],
+    [{ mode: 'times', timeZone: 'Mars/Olympus', batches: [{ id: 'b1', name: 'B1' }], times: [{ time: '08:00', batch: 'b1' }] }, /Invalid IANA time zone/],
+    // <30m same day
+    [{ mode: 'times', timeZone: 'UTC', batches: [{ id: 'b1', name: 'B1' }], times: [{ time: '08:00', batch: 'b1' }, { time: '08:29', batch: 'b1' }] }, /at least 30 minutes apart/],
+    // <30m across midnight
+    [{ mode: 'times', timeZone: 'UTC', batches: [{ id: 'b1', name: 'B1' }], times: [{ time: '23:45', batch: 'b1' }, { time: '00:10', batch: 'b1' }] }, /at least 30 minutes apart/],
+    // unknown batch id
+    [{ mode: 'times', timeZone: 'UTC', batches: [{ id: 'b1', name: 'B1' }], times: [{ time: '08:00', batch: 'missing' }] }, /must be defined in batches/],
+    // duplicate batch id
+    [{ mode: 'times', timeZone: 'UTC', batches: [{ id: 'b1', name: 'B1' }, { id: 'b1', name: 'B2' }], times: [{ time: '08:00', batch: 'b1' }] }, /Duplicate batch id/],
+    // >24 times
+    [
+      {
+        mode: 'times',
+        timeZone: 'UTC',
+        batches: [{ id: 'b1', name: 'B1' }],
+        times: Array.from({ length: 25 }, (_, i) => ({ time: `${String(i % 24).padStart(2, '0')}:00`, batch: 'b1' })),
+      },
+      /24/,
+    ],
+    // invalid time format
+    [{ mode: 'times', timeZone: 'UTC', batches: [{ id: 'b1', name: 'B1' }], times: [{ time: '8:00', batch: 'b1' }] }, /HH:MM/],
+  ];
+  for (const [bad, pattern] of badCases) {
+    const { client, calls } = fakeClient();
+    const result = await setProxyIpSchedule.handler(client, { id: PX, ...bad, confirm: true });
+    assert.equal(result.isError, true, `expected rejection for ${JSON.stringify(bad)}`);
+    assert.match(textOf(result), pattern, `error message for ${JSON.stringify(bad)}`);
+    assert.deepEqual(calls, []);
+  }
 });

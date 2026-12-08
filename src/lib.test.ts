@@ -45,7 +45,7 @@ test('lists the same tools as the stdio entry', async () => {
   const { client } = await connect();
   try {
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 229);
+    assert.equal(tools.length, 231);
     assert.deepEqual(
       tools.map((t) => t.name),
       TOOLS.map((t) => t.name),
