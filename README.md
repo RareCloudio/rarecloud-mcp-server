@@ -6,7 +6,7 @@ Connect remotely over OAuth at `https://api.rarecloud.io/mcp` (nothing to instal
 
 ## Connect remotely with OAuth (recommended)
 
-You do not need to install Node.js or paste an API token. RareCloud hosts this exact MCP server (all 229 tools, same scopes and `confirm:true` gate) over Streamable HTTP with OAuth 2.1 + PKCE (`S256`), RFC 9728 protected-resource discovery, and RFC 8414 authorization-server discovery at:
+You do not need to install Node.js or paste an API token. RareCloud hosts this exact MCP server (all 231 tools, same scopes and `confirm:true` gate) over Streamable HTTP with OAuth 2.1 + PKCE (`S256`), RFC 9728 protected-resource discovery, and RFC 8414 authorization-server discovery at:
 
 ```text
 https://api.rarecloud.io/mcp
@@ -38,9 +38,9 @@ Prefer running locally over stdio (`npx` / global install) or importing as a lib
 
 ## What it does
 
-Exposes **229 tools** wrapping the RareCloud REST API: **114 read tools** (inspect / list / get / check, always safe) plus **115 write/action tools** (deploy, resize, destroy, order, renew, and similar mutations). 88 of the writes are gated behind an explicit `confirm:true`; the other 27 are plain. See [Safety model](#safety-model) below for how it works.
+Exposes **231 tools** wrapping the RareCloud REST API: **115 read tools** (inspect / list / get / check, always safe) plus **116 write/action tools** (deploy, resize, destroy, order, renew, and similar mutations). 89 of the writes are gated behind an explicit `confirm:true`; the other 27 are plain. See [Safety model](#safety-model) below for how it works.
 
-### Read tools (114)
+### Read tools (115)
 
 | Category | Tool | Purpose |
 |---|---|---|
@@ -132,7 +132,7 @@ Exposes **229 tools** wrapping the RareCloud REST API: **114 read tools** (inspe
 | Proxies | `list_proxies` | Proxy services (ISP, GB Residential, mobile): id, kind, status, quantity, location, expiry, auto-renew, tags |
 | | `get_proxy_catalog` | Proxy order-wizard catalog: ISP IP-count tiers + GB Residential buckets, pricing |
 | | `get_proxy` | One proxy service: kind, status, quantity, location, expiry / renewal; `closedReason` for a GB plan closed because its bandwidth is used up |
-| | `get_proxy_list` | Live proxy endpoints + credentials for an ISP fixed-IP plan, **live secret** |
+| | `get_proxy_list` | Live proxy endpoints + credentials for ISP fixed-IP plans and mobile lines (plus optional branded `statusUrl` on mobile), **live secret** |
 | | `get_proxy_auth` | Auth settings for a proxy service: method, credentials, IP whitelist, **live secret** |
 | | `list_gb_residential_countries` | Countries selectable when creating a GB Residential proxy-request |
 | | `list_gb_rotation_intervals` | Rotation intervals selectable for a GB Residential proxy-request |
@@ -142,7 +142,8 @@ Exposes **229 tools** wrapping the RareCloud REST API: **114 read tools** (inspe
 | | `list_proxy_replacement_locations` | Locations a replacement IP can be placed in (ISP only) |
 | | `get_proxy_bandwidth` | Bandwidth usage of a GB Residential bucket: total, used, available; `state: exhausted` when used up |
 | | `check_proxy` | Live check of every proxy of a service: up/down, exit IP, ISP, geo, latency (a POST: sends a small amount of traffic through each proxy and refreshes the shown location) |
-| | `get_proxy_auto_rotation` | Auto-rotation settings of a mobile proxy line |
+| | `get_proxy_auto_rotation` | Deprecated (retires 2026-12-10 10:00 UTC): legacy interval auto-rotation settings of a mobile line; use `get_proxy_ip_schedule` |
+| | `get_proxy_ip_schedule` | Mobile 4G / VPN IP change schedule: `managed` vs daily `times`, pause state, IANA `timeZone`, account `batches`, `lastChange` / `nextChange` |
 | AI Sandboxes | `list_sandboxes` | Sandboxes: id, name, status, template, image, labels, env names (never values), run mode, expiry |
 | | `get_sandbox` | One sandbox: status (and why it is pending), image, labels, env names, run mode, `expiresAt` |
 | | `list_sandbox_templates` | Templates (python / node / base): default size, image, price per hour in EUR and USD |
@@ -161,9 +162,9 @@ Exposes **229 tools** wrapping the RareCloud REST API: **114 read tools** (inspe
 
 Tools marked **live secret** return a real credential (a kubeconfig bearer token, proxy `ip:port:user:pass`, an S3 secret access key, or a registry credential secret). Their descriptions carry the standard SECURITY sentence (see [Safety model](#safety-model)).
 
-### Write / action tools (115)
+### Write / action tools (116)
 
-The **Safety** column is each tool's kind (see [Safety model](#safety-model)). **spends**, **destructive**, **disruptive** and **sensitive** tools are gated (88 tools): they refuse to run, making **no** API call, unless the call passes `confirm:true`, so an agent must surface the action and its cost or consequence to the user first. **plain** tools (27) cost nothing, tear nothing down, and run without confirmation.
+The **Safety** column is each tool's kind (see [Safety model](#safety-model)). **spends**, **destructive**, **disruptive** and **sensitive** tools are gated (89 tools): they refuse to run, making **no** API call, unless the call passes `confirm:true`, so an agent must surface the action and its cost or consequence to the user first. **plain** tools (27) cost nothing, tear nothing down, and run without confirmation.
 
 | Category | Tool | Safety | Purpose |
 |---|---|---|---|
@@ -268,8 +269,9 @@ The **Safety** column is each tool's kind (see [Safety model](#safety-model)). *
 | | `request_proxy_replacement` | **disruptive** | Request an IP replacement, consuming the monthly allowance; optional `locationId` / `locationLabel` from `list_proxy_replacement_locations` move the new IP |
 | | `create_proxy_request` | plain | Create a proxy-request on a GB Residential bucket |
 | | `delete_proxy_request` | **destructive** | Delete a proxy-request from a GB Residential bucket |
-| | `set_proxy_auto_rotation` | **disruptive** | Turn a mobile line's automatic IP rotation on/off and set its interval |
-| | `rotate_proxy` | **disruptive** | Rotate a mobile line's exit IP now |
+| | `set_proxy_auto_rotation` | **disruptive** | Deprecated (retires 2026-12-10 10:00 UTC): legacy mobile interval auto-rotation; use `set_proxy_ip_schedule` |
+| | `rotate_proxy` | **disruptive** | Deprecated (retires 2026-12-10 10:00 UTC): legacy on-demand mobile rotation; use `set_proxy_ip_schedule` (or Multi-SIM) |
+| | `set_proxy_ip_schedule` | **disruptive** | Switch a mobile 4G / VPN line between `managed` IP changes and up to 24 daily `times` with named account `batches` (or pause with `enabled:false`) |
 | AI Sandboxes | `create_sandbox` | **spends** | Create a sandbox from a template or image, at a size (`size`) or a custom shape (`vcpu` + `ramGb`), with lifetime, name, env, labels, network switch and optional run mode (billed per second; env values never returned; an unavailable size answers `size_unavailable`, see `list_sandbox_sizes`) |
 | | `delete_sandbox` | **destructive** | Terminate a sandbox and delete everything in it |
 | | `run_sandbox_code` | plain | Run a Python or Node snippet in a sandbox; returns stdout, stderr, exit code |
@@ -335,7 +337,7 @@ A dropped connection after the API created something used to leave the agent gue
 
 The tools: `add_account_ssh_key`, `add_cluster_pool`, `add_firewall_rule`, `add_load_balancer_member`, `add_proxy_whitelisted_ip`, `add_service_ssh_key`, `add_service_ssh_key_to_library`, `cancel_service`, `change_billing_cycle`, `create_bucket`, `create_cluster_kubeconfig`, `create_firewall`, `create_load_balancer`, `create_network`, `create_object_storage_key`, `create_proxy_request`, `create_registry_credential`, `create_sandbox`, `create_service_backup`, `create_snapshot`, `create_ticket`, `create_volume`, `deploy_service`, `enable_cluster_ha`, `enable_object_storage`, `enable_registry`, `link_registry_cluster`, `manage_account_contact`, `order_proxy`, `reboot_service`, `redeem_voucher`, `register_domain`, `register_domains`, `reinstall_service`, `renew_domain`, `renew_proxy`, `renew_service`, `reply_ticket`, `request_proxy_replacement`, `request_quota_increase`, `reserve_ip`, `reset_service_password`, `resize_service`, `set_cluster_scale`, `start_service`, `stop_service`, `transfer_domain`, `upgrade_service`.
 
-For anything outside the 115 write tools, the agent can read, recommend, and generate Terraform/CLI commands. You copy-paste them or run them via [the RareCloud CLI](https://github.com/RareCloudio/rarecloud-cli).
+For anything outside the 116 write tools, the agent can read, recommend, and generate Terraform/CLI commands. You copy-paste them or run them via [the RareCloud CLI](https://github.com/RareCloudio/rarecloud-cli).
 
 ## Local install (stdio via npx)
 
@@ -493,14 +495,14 @@ Then point Claude Desktop at your local checkout:
 npm test
 ```
 
-Tests run on the built-in Node test runner (`node:test`) via `tsx`: no build step, no network. Each tool is exercised against an injected mock client that records the request path and returns a canned payload, so the suite asserts path construction, input-schema shape, JSON-vs-raw output, secret-handling guidance, and error mapping without ever calling the live API. For write tools, the same fake-client harness also proves every gated tool (88, pinned by name and kind) refuses with its reason and makes zero requests when `confirm` is omitted, that every tool carries the right MCP annotations, that both the zod input and the JSON `inputSchema` enforce the same bounds (mirrored both layers), and that every dynamic path segment is guarded against path traversal. Further tests drop the first answer of an idempotent request and prove the retry reuses the same key, pin which tools take `idempotency_key` against the API's covered routes, and pin the `RESOURCE_PROTECTED` error text. A registry invariant test pins the exposed tool count (229) and enforces unique names, well-formed schemas, and, for the write-scope surfaces, an exact pinned set of tool names per scope, so a future change can't silently add a tool under the wrong scope.
+Tests run on the built-in Node test runner (`node:test`) via `tsx`: no build step, no network. Each tool is exercised against an injected mock client that records the request path and returns a canned payload, so the suite asserts path construction, input-schema shape, JSON-vs-raw output, secret-handling guidance, and error mapping without ever calling the live API. For write tools, the same fake-client harness also proves every gated tool (89, pinned by name and kind) refuses with its reason and makes zero requests when `confirm` is omitted, that every tool carries the right MCP annotations, that both the zod input and the JSON `inputSchema` enforce the same bounds (mirrored both layers), and that every dynamic path segment is guarded against path traversal. Further tests drop the first answer of an idempotent request and prove the retry reuses the same key, pin which tools take `idempotency_key` against the API's covered routes, and pin the `RESOURCE_PROTECTED` error text. A registry invariant test pins the exposed tool count (231) and enforces unique names, well-formed schemas, and, for the write-scope surfaces, an exact pinned set of tool names per scope, so a future change can't silently add a tool under the wrong scope.
 
 ## Security
 
 - Tokens never touch shell history (we use env vars, not CLI flags).
 - Each tool maps 1:1 to a RareCloud API endpoint; the MCP server doesn't aggregate or transform data beyond what the API returns.
 - **Scope is exact-match per token, enforced server-side.** A token only unlocks the tools whose scope it carries; there is no wildcard scope matching (`*:read` does not imply `services:read`) and no client-side scope bypass: an unscoped or under-scoped token gets the API's own `[PERMISSION_DENIED]` response back.
-- **Writes exist and are gated.** 115 of the 229 tools mutate state. The 88 that spend money, destroy something, disrupt something running, or are security-sensitive require `confirm:true` and make no API call at all without it (see [Safety model](#safety-model)). The remaining 27 are plain (no charge, nothing torn down) and run without confirmation once the token's scope allows them.
+- **Writes exist and are gated.** 116 of the 231 tools mutate state. The 89 that spend money, destroy something, disrupt something running, or are security-sensitive require `confirm:true` and make no API call at all without it (see [Safety model](#safety-model)). The remaining 27 are plain (no charge, nothing torn down) and run without confirmation once the token's scope allows them.
 - **No identity/credential/money-movement surface, by design, not by gate.** Password/2FA changes, sub-user invites, payment-method management, API-token management, credit top-up, invoice payment, and affiliate activate/withdraw, and the per-resource API access switch, have no tool here at all: an agent holding even a maximally-scoped token cannot reach them. A registry test pins this exclusion list so a future change can't quietly add one back.
 - The tools that return live credentials (kubeconfigs, proxy endpoint/auth lists, one-time console passwords) carry the standard SECURITY sentence so the agent doesn't echo them back unprompted.
 - Disconnect an OAuth connection or revoke a personal token at any time: **Dashboard → Account → API tokens**. Revocation is instant, no propagation delay.

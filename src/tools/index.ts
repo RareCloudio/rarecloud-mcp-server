@@ -107,6 +107,7 @@ import {
   checkProxy,
   listProxyReplacementLocations,
   getProxyAutoRotation,
+  getProxyIpSchedule,
 } from './proxies.js';
 import {
   setServiceHostname,
@@ -235,6 +236,7 @@ import {
   deleteProxyRequest,
   setProxyAutoRotation,
   rotateProxy,
+  setProxyIpSchedule,
 } from './proxies-write.js';
 import {
   listSandboxes,
@@ -364,6 +366,7 @@ export const TOOLS: ToolDefinition[] = [
   checkProxy,
   listProxyReplacementLocations,
   getProxyAutoRotation,
+  getProxyIpSchedule,
   // AI Sandboxes ("what sandboxes are running, what do templates cost, read a file or the logs")
   listSandboxes,
   getSandbox,
@@ -497,6 +500,7 @@ export const TOOLS: ToolDefinition[] = [
   deleteProxyRequest,
   setProxyAutoRotation,
   rotateProxy,
+  setProxyIpSchedule,
   // AI Sandboxes: writes (create / delete / run code / run a command / write a file; no port exposure)
   createSandbox,
   deleteSandbox,

@@ -2,6 +2,20 @@
 
 All notable changes to `@rarecloudio/mcp-server` are recorded here.
 
+## 0.11.0 (2026-12-08)
+
+Totals: **231 tools** (was 229): **115 reads** (+1), **116 writes** (+1: **89 gated**, 27 plain), 48 take `idempotency_key`. No tool was renamed or removed.
+
+### Added: mobile proxy IP schedules
+
+- `get_proxy_ip_schedule` (`GET /v1/proxies/{id}/ip-schedule`, read): inspect a 4G mobile (`mobile-4g`) or legacy mobile VPN (`mobile-vpn`) line's IP change mode (`managed` or `times`), whether a custom daily schedule is `enabled` or paused, its IANA `timeZone`, named `batches`, daily `times`, and `lastChange` / `lastChangeBatch` and `nextChange` / `nextChangeBatch`. Multi-SIM (`mobile-multisim`) rotates automatically from a pool and answers `409 CONFLICT`.
+- `set_proxy_ip_schedule` (`PUT /v1/proxies/{id}/ip-schedule`, disruptive write, `services:write`, requires `confirm:true`): switch between `mode: "managed"` (network-managed IP changes; preserves saved batch times) and `mode: "times"` (1 to 24 exact daily 24-hour `HH:MM` change times spaced at least 30 minutes apart including across midnight, assigned to named account batches in an IANA `timeZone`, with `enabled: false` to pause without losing saved times). Canonicalizes IANA time zones and validates all bounds locally before hitting the API.
+
+### Updated: mobile rotation cutover (2026-12-10 10:00 UTC)
+
+- `get_proxy_auto_rotation`, `set_proxy_auto_rotation`, and `rotate_proxy` remain registered for backward compatibility and are now marked deprecated: they retire on `2026-12-10 10:00 UTC` (returning `409 ROTATION_MANAGED` after cutover) and point agents to `get_proxy_ip_schedule` / `set_proxy_ip_schedule` (or Multi-SIM for constant IP changes).
+- `get_proxy_list` now documents mobile proxy endpoints, the optional branded `statusUrl` (current IP check link), and the retirement of legacy `rotationUrl` on `2026-12-10 10:00 UTC`.
+
 ## 0.10.1 (2026-12-04)
 
 Totals unchanged: 229 tools, 114 reads, 115 writes (88 gated, 27 plain), 48 take

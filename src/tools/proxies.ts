@@ -68,7 +68,11 @@ export const getProxy = readOne(
 export const getProxyList = readTool({
   name: 'get_proxy_list',
   description:
-    'List the live proxy endpoints and credentials (ip, port, username, password) for an active proxy service: this is the direct endpoint list for ISP fixed-IP plans. For a GB Residential bucket the endpoints live under its proxy-requests instead (use list_proxy_requests + get_proxy_request_list). The id comes from list_proxies.',
+    'List the live proxy endpoints and credentials (ip, port, username, password) for an active proxy service: ' +
+    'direct endpoints for ISP fixed-IP plans, and live mobile endpoints plus optional branded statusUrl (current ' +
+    'IP check link) on mobile lines (legacy rotationUrl retires on 2026-12-10 10:00 UTC; use get_proxy_ip_schedule ' +
+    'and set_proxy_ip_schedule instead). For a GB Residential bucket the endpoints live under its proxy-requests ' +
+    'instead (use list_proxy_requests + get_proxy_request_list). The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   returnsSecret: 'the proxy endpoints with their usernames and passwords',
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/proxy-list`,
@@ -127,7 +131,8 @@ export const getProxyRequestList = readTool({
 //   GET  /v1/proxies/{id}/bandwidth               (services:read; GB Residential only)
 //   POST /v1/proxies/{id}/check                   (services:read; any kind)
 //   GET  /v1/proxies/{id}/replacements/locations  (services:read; ISP only)
-//   GET  /v1/proxies/{id}/auto-rotation           (services:read; mobile only)
+//   GET  /v1/proxies/{id}/auto-rotation           (services:read; mobile only, retires 2026-12-10 10:00 UTC)
+//   GET  /v1/proxies/{id}/ip-schedule             (services:read; mobile-4g and mobile-vpn)
 
 export const getProxyBandwidth = readTool({
   name: 'get_proxy_bandwidth',
@@ -185,9 +190,22 @@ export const listProxyReplacementLocations = readTool({
 export const getProxyAutoRotation = readTool({
   name: 'get_proxy_auto_rotation',
   description:
-    'Get the auto-rotation settings of a mobile proxy line: enabled and intervalMinutes (how often the exit IP ' +
-    'changes on its own). Mobile proxy lines only (mobile-4g, mobile-vpn, mobile-multisim); other kinds return an ' +
-    'error. Read-only; change it with set_proxy_auto_rotation, or rotate now with rotate_proxy. The id comes from list_proxies.',
+    'Deprecated (retires on 2026-12-10 10:00 UTC and returns 409 ROTATION_MANAGED after cutover): use ' +
+    'get_proxy_ip_schedule instead. Reads the legacy interval auto-rotation settings (enabled and intervalMinutes) ' +
+    'of a mobile proxy line until cutover. Mobile proxy lines only; other kinds return an error. The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/auto-rotation`,
+});
+
+export const getProxyIpSchedule = readTool({
+  name: 'get_proxy_ip_schedule',
+  description:
+    'Get a mobile proxy line\'s IP change schedule: mode ("managed" default/recommended, or "times" for exact ' +
+    'daily change times), enabled (whether a custom daily schedule is active or paused), timeZone (IANA name), ' +
+    'batches ([{id, name}]), times ([{time, batch}]), lastChange / lastChangeBatch, and nextChange / nextChangeBatch. ' +
+    '4G mobile (mobile-4g) and legacy mobile VPN (mobile-vpn) lines only; Multi-SIM (mobile-multisim) rotates ' +
+    'automatically from a pool and answers 409 CONFLICT, and non-mobile proxies answer 400 INVALID_PARAM. ' +
+    'Read-only; update it with set_proxy_ip_schedule. The id comes from list_proxies.',
+  inputSchema: proxyIdSchema,
+  buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/ip-schedule`,
 });

@@ -507,10 +507,11 @@ export const deleteProxyRequest: ToolDefinition = writeTool({
 export const setProxyAutoRotation: ToolDefinition = writeTool({
   name: 'set_proxy_auto_rotation',
   description:
-    `Turn a mobile proxy line's automatic IP rotation on or off and set how often it rotates. Requires scope ` +
-    `services:write (${SCOPE_NOTE}). Mobile proxy lines only (mobile-4g, mobile-vpn, mobile-multisim). Both ` +
-    `enabled and intervalMinutes (5 to 1440) are required, also when turning it off. See the current settings ` +
-    `with get_proxy_auto_rotation. id comes from list_proxies.`,
+    `Deprecated (retires on 2026-12-10 10:00 UTC and returns 409 ROTATION_MANAGED after cutover): use ` +
+    `set_proxy_ip_schedule instead. Turns a mobile proxy line's legacy interval auto-rotation on or off until ` +
+    `cutover. Requires scope services:write (${SCOPE_NOTE}). Mobile proxy lines only (mobile-4g, mobile-vpn, ` +
+    `mobile-multisim). Both enabled and intervalMinutes (5 to 1440) are required, also when turning it off. ` +
+    `See the current settings with get_proxy_auto_rotation. id comes from list_proxies.`,
   method: 'PUT',
   safety: {
     kind: 'disruptive',
@@ -549,9 +550,11 @@ export const setProxyAutoRotation: ToolDefinition = writeTool({
 export const rotateProxy: ToolDefinition = writeTool({
   name: 'rotate_proxy',
   description:
-    `Rotate the exit IP of a mobile proxy line now. Requires scope services:write (${SCOPE_NOTE}). Mobile proxy ` +
-    `lines only (mobile-4g, mobile-vpn, mobile-multisim); ISP and GB Residential services return an error. ` +
-    `Nothing is charged. Answers { rotated: true } once the rotation has started. id comes from list_proxies.`,
+    `Deprecated (retires on 2026-12-10 10:00 UTC and returns 409 ROTATION_MANAGED after cutover): use ` +
+    `set_proxy_ip_schedule instead (or Multi-SIM for constant IP changes). Rotates the exit IP of a mobile ` +
+    `proxy line now until cutover. Requires scope services:write (${SCOPE_NOTE}). Mobile proxy lines only ` +
+    `(mobile-4g, mobile-vpn, mobile-multisim); ISP and GB Residential services return an error. Nothing is ` +
+    `charged. Answers { rotated: true } once the rotation has started. id comes from list_proxies.`,
   method: 'POST',
   safety: {
     kind: 'disruptive',
@@ -565,4 +568,212 @@ export const rotateProxy: ToolDefinition = writeTool({
     additionalProperties: false,
   },
   buildPath: (a) => `/v1/proxies/${encodeSegment(a.id, 'id')}/rotate`,
+});
+
+// --- set_proxy_ip_schedule (PUT /v1/proxies/{id}/ip-schedule, disruptive) ---
+// Replaces legacy on-demand rotation and interval auto-rotation for 4G mobile
+// (mobile-4g) and legacy mobile VPN (mobile-vpn) lines. Multi-SIM lines answer
+// 409 CONFLICT (pool-managed automatically). Validation mirrors the API route's
+// managedRotation.ts (canonical IANA timeZone, 1..24 unique batches, 1..24
+// daily HH:MM times spaced >= 30 minutes apart around the 24-hour clock
+// including wrap-around midnight).
+
+const IP_SCHEDULE_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const IP_SCHEDULE_MIN_GAP_MINUTES = 30;
+const IP_SCHEDULE_MINUTES_PER_DAY = 24 * 60;
+const IP_SCHEDULE_OFFSET_TZ_RE = /^[+-]\d{2}:?\d{2}$/;
+
+function parseTimeToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function canonicalizeIanaTimeZone(tz: string): string | null {
+  const trimmed = tz.trim();
+  if (!trimmed || trimmed.length > 64 || IP_SCHEDULE_OFFSET_TZ_RE.test(trimmed)) return null;
+  if (trimmed.toUpperCase() === 'UTC') return 'UTC';
+  if (!trimmed.includes('/')) return null;
+  try {
+    const resolved = new Intl.DateTimeFormat('en-US', { timeZone: trimmed }).resolvedOptions().timeZone;
+    if (!resolved || IP_SCHEDULE_OFFSET_TZ_RE.test(resolved)) return null;
+    if (resolved !== 'UTC' && !resolved.includes('/')) return null;
+    return resolved;
+  } catch {
+    return null;
+  }
+}
+
+const ipScheduleBatchSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    name: z.string().trim().min(1).max(80),
+  })
+  .strict();
+
+const ipScheduleTimeSchema = z
+  .object({
+    time: z.string().regex(IP_SCHEDULE_TIME_RE, 'Time must be in 24-hour HH:MM format (00:00 to 23:59)'),
+    batch: z.string().trim().min(1).max(64),
+  })
+  .strict();
+
+const setProxyIpScheduleInput = z
+  .discriminatedUnion('mode', [
+    z
+      .object({
+        id: z.string().min(1),
+        mode: z.literal('managed'),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string().min(1),
+        mode: z.literal('times'),
+        enabled: z.boolean().optional(),
+        timeZone: z.string().trim().min(1).max(64),
+        batches: z.array(ipScheduleBatchSchema).min(1).max(24),
+        times: z.array(ipScheduleTimeSchema).min(1).max(24),
+      })
+      .strict(),
+  ])
+  .superRefine((val, ctx) => {
+    if (val.mode !== 'times') return;
+    if (canonicalizeIanaTimeZone(val.timeZone) === null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['timeZone'],
+        message: 'Invalid IANA time zone (for example "Europe/Bucharest" or "America/New_York")',
+      });
+    }
+    const batchIds = new Set<string>();
+    for (let i = 0; i < val.batches.length; i += 1) {
+      const bid = val.batches[i].id;
+      if (batchIds.has(bid)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['batches', i, 'id'],
+          message: `Duplicate batch id "${bid}"`,
+        });
+      }
+      batchIds.add(bid);
+    }
+    for (let i = 0; i < val.times.length; i += 1) {
+      const t = val.times[i];
+      if (!batchIds.has(t.batch)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['times', i, 'batch'],
+          message: `Batch "${t.batch}" must be defined in batches`,
+        });
+      }
+    }
+    if (val.times.length > 1) {
+      const sorted = val.times
+        .map((t, index) => ({ index, minutes: parseTimeToMinutes(t.time), time: t.time }))
+        .sort((a, b) => a.minutes - b.minutes);
+      for (let i = 0; i < sorted.length; i += 1) {
+        const cur = sorted[i];
+        const next = sorted[(i + 1) % sorted.length];
+        const gap =
+          i + 1 < sorted.length
+            ? next.minutes - cur.minutes
+            : IP_SCHEDULE_MINUTES_PER_DAY - cur.minutes + next.minutes;
+        if (gap < IP_SCHEDULE_MIN_GAP_MINUTES) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['times', next.index, 'time'],
+            message: `Daily change times must be at least ${IP_SCHEDULE_MIN_GAP_MINUTES} minutes apart (${cur.time} and ${next.time} are ${gap} minutes apart)`,
+          });
+          break;
+        }
+      }
+    }
+  });
+
+export const setProxyIpSchedule: ToolDefinition = writeTool({
+  name: 'set_proxy_ip_schedule',
+  description:
+    `Set how a mobile proxy line changes its IP: either mode "managed" (default and recommended: the network ` +
+    `handles IP changes and switching back preserves saved batch times) or mode "times" (pick 1 to 24 exact daily ` +
+    `24-hour HH:MM change times at least 30 minutes apart including across midnight, grouped into named account ` +
+    `batches in an IANA timeZone; pass enabled:false to pause without losing saved times). At each scheduled time ` +
+    `the IP switches within a minute (start the next batch of accounts 2 minutes later). Requires scope ` +
+    `services:write (${SCOPE_NOTE}). 4G mobile (mobile-4g) and legacy mobile VPN (mobile-vpn) lines only; ` +
+    `Multi-SIM (mobile-multisim) rotates automatically from a pool and returns 409 CONFLICT. Inspect the current ` +
+    `schedule with get_proxy_ip_schedule. id comes from list_proxies.`,
+  method: 'PUT',
+  safety: {
+    kind: 'disruptive',
+    reason: "changes when the mobile line's exit IP switches; open connections briefly reconnect (about a minute) at each scheduled change",
+  },
+  input: setProxyIpScheduleInput,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', minLength: 1, description: 'Mobile proxy service id from list_proxies (mobile-4g or mobile-vpn).' },
+      mode: {
+        type: 'string',
+        enum: ['managed', 'times'],
+        description: '"managed" lets the network manage IP changes (keeps saved times); "times" schedules exact daily change times.',
+      },
+      enabled: {
+        type: 'boolean',
+        default: true,
+        description: 'mode "times" only: true runs scheduled changes, false pauses them while keeping saved batches and times.',
+      },
+      timeZone: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 64,
+        description: 'mode "times" only (required): IANA time zone such as "Europe/Bucharest", "America/New_York", or "UTC".',
+      },
+      batches: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 24,
+        description: 'mode "times" only (required): 1 to 24 named account batches with unique ids.',
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', minLength: 1, maxLength: 64, description: 'Unique batch identifier (e.g. "morning").' },
+            name: { type: 'string', minLength: 1, maxLength: 80, description: 'Display name for the batch (e.g. "Morning").' },
+          },
+          required: ['id', 'name'],
+          additionalProperties: false,
+        },
+      },
+      times: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 24,
+        description: 'mode "times" only (required): 1 to 24 daily 24-hour HH:MM change times spaced at least 30 minutes apart (including across midnight).',
+        items: {
+          type: 'object',
+          properties: {
+            time: {
+              type: 'string',
+              pattern: '^(?:[01]\\d|2[0-3]):[0-5]\\d$',
+              description: 'Daily change time in 24-hour HH:MM format (00:00 to 23:59).',
+            },
+            batch: { type: 'string', minLength: 1, maxLength: 64, description: 'Batch id defined in batches.' },
+          },
+          required: ['time', 'batch'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['id', 'mode'],
+    additionalProperties: false,
+  },
+  buildPath: (a) => `/v1/proxies/${encodeSegment(a.id, 'id')}/ip-schedule`,
+  buildBody: (a) => {
+    if (a.mode === 'managed') return { mode: 'managed' };
+    return {
+      mode: 'times',
+      enabled: a.enabled ?? true,
+      timeZone: canonicalizeIanaTimeZone(a.timeZone) ?? a.timeZone,
+      batches: a.batches,
+      times: a.times,
+    };
+  },
 });

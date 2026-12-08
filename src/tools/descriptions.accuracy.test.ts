@@ -78,6 +78,16 @@ const MUST_SAY: Array<[string, RegExp]> = [
   ['get_service_rdns', /legacy VPS/],
   ['set_service_rdns', /legacy VPS/],
   ['delete_service_rdns', /legacy VPS/],
+  ['get_proxy_ip_schedule', /lastChangeBatch/],
+  ['get_proxy_ip_schedule', /nextChangeBatch/],
+  ['get_proxy_ip_schedule', /409 CONFLICT/],
+  ['set_proxy_ip_schedule', /managed/],
+  ['set_proxy_ip_schedule', /30 minutes apart/],
+  ['set_proxy_ip_schedule', /account batches/],
+  ['get_proxy_auto_rotation', /Deprecated.*2026-12-10 10:00 UTC.*get_proxy_ip_schedule/],
+  ['set_proxy_auto_rotation', /Deprecated.*2026-12-10 10:00 UTC.*set_proxy_ip_schedule/],
+  ['rotate_proxy', /Deprecated.*2026-12-10 10:00 UTC.*set_proxy_ip_schedule/],
+  ['get_proxy_list', /statusUrl/],
 ];
 
 const MUST_NOT_SAY: Array<[string, RegExp]> = [
