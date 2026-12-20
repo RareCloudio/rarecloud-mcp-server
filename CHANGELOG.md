@@ -24,7 +24,7 @@ Totals: **259 tools** (was 231): **133 reads** (+18), **126 writes** (+10: **97 
 ### Updated: existing proxy tools
 
 - `order_proxy` now supports all 5 proxy families: `isp-global`, `residential-global`, `mobile-4g` / `mobile-multisim` (including 1-day `test24h` trials; `mobile-vpn` and Austria `at` are retired for new orders), legacy `residential-isp` (default when `kind` is omitted, plus optional `replacements`), and legacy `residential-gb` (plus optional `payg`).
-- `renew_proxy` now supports `months` (`1`, `2`, `3`, `6`, or `12`) for mobile renewals and upgrading 1-day `test24h` mobile lines to a full term, alongside `periods` (`1`, `3`, `6`, or `12`) for ISP, ISP Global, Residential Global, and GB plans (passing both is rejected locally).
+- `renew_proxy` now supports `months` (`1`, `2`, `3`, `6`, or `12`) for mobile renewals and upgrading 1-day `test24h` mobile lines to a full term, alongside `periods` (`1`, `3`, `6`, or `12`) for ISP, ISP Global, and GB plans (Residential Global renews 1 period at a time with no multi-period bulk discount; passing both `periods` and `months` is rejected locally).
 - `list_proxies` accepts an optional `tag` filter (`?tag=...`, backward-compatible with `{}`) and lists all 7 proxy kinds plus `apiAccess`.
 - Updated descriptions on `get_proxy_catalog`, `get_proxy`, `get_proxy_list`, `get_proxy_bandwidth`, `check_proxy`, `set_proxy_auto_renew`, and `cancel_proxy` to reflect full proxy product parity.
 

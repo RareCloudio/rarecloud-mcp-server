@@ -27,9 +27,10 @@
 //     is omitted for back-compat), and legacy residential-gb. Mobile VPN and
 //     Austria (at) are retired for new orders.
 //   - renew_proxy: POST /v1/proxies/{id}/renew supports `periods` (1, 3, 6, 12)
-//     for ISP US / ISP Global / Residential Global / GB plans, and `months`
-//     (1, 2, 3, 6, 12) for mobile renewals and upgrading a 1-day test24h mobile
-//     line to a full term. Specifying both `periods` and `months` is rejected.
+//     for ISP US / ISP Global / GB plans (Residential Global renews 1 period at
+//     a time with no multi-period bulk discount), and `months` (1, 2, 3, 6, 12)
+//     for mobile renewals and upgrading a 1-day test24h mobile line to a full
+//     term. Specifying both `periods` and `months` is rejected.
 //   - create_proxy_request: `rotationInterval` uses the real enum (`all`,
 //     `high`, `1min`, `10min`, `30min`) and `countryId`/`proxyCount` enforce
 //     `.int().positive()`.
