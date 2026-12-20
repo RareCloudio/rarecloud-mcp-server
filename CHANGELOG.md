@@ -2,6 +2,32 @@
 
 All notable changes to `@rarecloudio/mcp-server` are recorded here.
 
+## 0.12.0 (2026-12-20)
+
+Totals: **259 tools** (was 231): **133 reads** (+18), **126 writes** (+10: **97 gated**, 29 plain), 53 take `idempotency_key` (54 mirrored covered POST routes). No tool was renamed or removed.
+
+### Added: ISP Proxies Global (9 tools)
+
+- Reads (`services:read`): `get_isp_global_catalog` (`GET /v1/proxies/isp-global/catalog`), `list_isp_global_countries` (`GET /v1/proxies/isp-global/location-countries`), `list_isp_global_locations` (`GET /v1/proxies/isp-global/locations`, filterable by `country`, `region`, `city`, `q`, `page`), `list_proxy_locations` (`GET /v1/proxies/{id}/locations`), `list_proxy_ips` (`GET /v1/proxies/{id}/ips`, per-IP list with `proxyId` and `changesLeft`, no passwords), and `get_proxy_usage` (`GET /v1/proxies/{id}/usage?days=7|30|90`).
+- Writes (`services:write`, disruptive, gated with `confirm:true`, idempotent): `place_isp_global_ips` (`POST /v1/proxies/{id}/ips/place`), `move_isp_global_ip` (`POST /v1/proxies/{id}/ips/{proxyId}/location`), and `move_isp_global_ips` (`POST /v1/proxies/{id}/ips/location`, supports `dryRun:true`).
+
+### Added: Residential Proxies Global (12 tools)
+
+- Reads (`services:read`): `get_residential_global_catalog` (`GET /v1/proxies/residential-global/catalog`), `list_residential_global_countries` (`GET /v1/proxies/residential-global/geo/countries`), `list_residential_global_regions` (`GET /v1/proxies/residential-global/geo/regions`), `list_residential_global_cities` (`GET /v1/proxies/residential-global/geo/cities`), `list_residential_global_asns` (`GET /v1/proxies/residential-global/geo/asns`), `get_residential_global_credentials` (`GET /v1/proxies/{id}/credentials`, **live secret**), `get_proxy_auto_top_up` (`GET /v1/proxies/{id}/auto-top-up`), and `list_proxy_presets` (`GET /v1/proxies/{id}/presets`).
+- Writes (`services:write`): `top_up_proxy` (`POST /v1/proxies/{id}/top-up`, spends, gated, idempotent), `set_proxy_auto_top_up` (`PUT /v1/proxies/{id}/auto-top-up`, spends, gated), `create_proxy_preset` (`POST /v1/proxies/{id}/presets`, plain, idempotent, validates sticky/bulk/sid/geo rules locally), and `delete_proxy_preset` (`DELETE /v1/proxies/{id}/presets/{presetId}`, destructive, gated).
+
+### Added: mobile pricing, VPN config, tags, protocol switch, credential regeneration, and per-request live check (7 tools)
+
+- Reads (`services:read`): `get_mobile_proxy_prices` (`GET /v1/proxies/mobile/prices`), `get_proxy_vpn_config` (`GET /v1/proxies/{id}/vpn-config`, plain text via `getText`, **live secret**), `list_proxy_tags` (`GET /v1/proxies/tags`), and `check_proxy_request` (`POST /v1/proxies/{id}/proxy-requests/{reqId}/check`, read-only live check of one legacy GB proxy-request).
+- Writes (`services:write`): `set_proxy_tags` (`PUT /v1/proxies/{id}/tags`, plain), `set_proxy_format` (`POST /v1/proxies/{id}/format`, disruptive, gated, US ISP HTTP/SOCKS switch), and `regenerate_proxy_credentials` (`POST /v1/proxies/{id}/auth/credentials/regenerate`, disruptive, gated, **live secret**).
+
+### Updated: existing proxy tools
+
+- `order_proxy` now supports all 5 proxy families: `isp-global`, `residential-global`, `mobile-4g` / `mobile-multisim` (including 1-day `test24h` trials; `mobile-vpn` and Austria `at` are retired for new orders), legacy `residential-isp` (default when `kind` is omitted, plus optional `replacements`), and legacy `residential-gb` (plus optional `payg`).
+- `renew_proxy` now supports `months` (`1`, `2`, `3`, `6`, or `12`) for mobile renewals and upgrading 1-day `test24h` mobile lines to a full term, alongside `periods` (`1`, `3`, `6`, or `12`) for ISP, ISP Global, Residential Global, and GB plans (passing both is rejected locally).
+- `list_proxies` accepts an optional `tag` filter (`?tag=...`, backward-compatible with `{}`) and lists all 7 proxy kinds plus `apiAccess`.
+- Updated descriptions on `get_proxy_catalog`, `get_proxy`, `get_proxy_list`, `get_proxy_bandwidth`, `check_proxy`, `set_proxy_auto_renew`, and `cancel_proxy` to reflect full proxy product parity.
+
 ## 0.11.0 (2026-12-08)
 
 Totals: **231 tools** (was 229): **115 reads** (+1), **116 writes** (+1: **89 gated**, 27 plain), 48 take `idempotency_key`. No tool was renamed or removed.

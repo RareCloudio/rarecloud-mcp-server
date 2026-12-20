@@ -6,75 +6,40 @@
 // `encodeSegment` path encoding, and the APIError -> errorResult mapping
 // stay uniform with infra-write.ts / services-write.ts / domains-write.ts.
 //
-// SCOPE: all 13 tools are services:write — there is NO proxy-specific
+// SCOPE: all proxy write tools are services:write; there is NO proxy-specific
 // scope. Every description says so explicitly: an agent holding
 // services:write can manage proxies AND production VMs/clusters/etc (same
 // scope, no finer split), so a caller granting services:write to an agent
 // is granting both surfaces at once.
 //
-// order_proxy is the one `oneOf` union (US Residential ISP vs GB
-// Residential, discriminated by `kind`). The union flows through the
-// `writeTool<S extends z.ZodTypeAny>` factory bound natively (widened in
-// e569f9d) — no cast needed, unlike an earlier draft of this task's brief
-// that assumed a `ZodObject`-only bound.
+// order_proxy is a `oneOf` union across all 5 proxy families (ISP Proxies
+// Global, Residential Proxies Global, Mobile 4G / Multi-SIM, legacy US
+// Residential ISP, and legacy GB Residential, discriminated by `kind`). The
+// union flows through the `writeTool<S extends z.ZodTypeAny>` factory bound
+// natively (widened in e569f9d), with no cast needed.
 //
 // Bodies + bounds re-confirmed against console openapi.json AND the route
-// source (api/src/routes/v1-proxies.ts):
+// source (api/src/routes/v1-proxies.ts, v1-proxies-isp-global.ts, and
+// v1-proxies-residential-global.ts):
 //
-//   - order_proxy: openapi's POST /proxies requestBody is `oneOf` ["US
-//     Residential ISP", "GB Residential"] and matches the brief's exemplar
-//     verbatim — ISP required [ips, cycle, locationId, protocol, authType]
-//     with `kind` optional (defaults residential-isp for back-compat); GB
-//     required [kind, gb] with kind pinned to the literal 'residential-gb'.
-//     Implemented as given, no deviation. Task 10 review pass: openapi types
-//     `ips`/`gb` as bare `integer` and `locationId` as bare `string`, but the
-//     route source's `IspOrderInput`/`GbOrderInput` (v1-proxies.ts:117,119,127)
-//     enforce `.positive()` on `ips`/`gb` and `.min(1)` on `locationId`.
-//     Mirrored here (`ips`/`gb` -> `.int().positive()` + JSON `minimum: 1`;
-//     `locationId` -> `.min(1)` + JSON `minLength: 1`), same "min side" rule as
-//     the other route-source enrichments below.
-//   - DEVIATION FROM BRIEF: renew_proxy's `periods` — the brief's row says
-//     `periods?:int` (any integer), but openapi's POST /proxies/{id}/renew
-//     request schema documents `periods` as `integer` with `enum:[1,3,6,12]`
-//     and `default:1` (bulk-discount tiers: 3 -> 5%, 6 -> 10%, 12 -> 20%).
-//     openapi wins per the task rule; mirrored as a literal-union in zod and
-//     `enum`+`default` in the JSON inputSchema. (The route itself silently
-//     falls back to 1 for an out-of-set value rather than erroring — we
-//     still reject client-side against the documented contract so a caller
-//     finds out immediately rather than being silently overridden.)
-//   - DEVIATION FROM BRIEF: create_proxy_request's `rotationInterval` — the
-//     brief's row types it as bare `string`, but openapi documents a real
-//     enum (`all`, `high`, `1min`, `10min`, `30min`) and the route source's
-//     `ROTATION_INTERVALS` constant agrees. openapi wins; mirrored as a zod
-//     enum + JSON Schema `enum`.
-//   - set_proxy_credentials: openapi's PUT /proxies/{id}/auth/credentials
-//     documents `username`/`password` as `maxLength:64` each but is SILENT
-//     on a minimum; the route source's `CredentialsInput` enforces
-//     `.min(1)` server-side on both (in addition to `.trim()`, not
-//     mirrored here — trimming is a value transform, not a validation
-//     bound, and no other write tool in this repo transforms input values).
-//     Per the "mirror both layers incl. the min side" rule, `.min(1)` is
-//     added here too (enrichment beyond the brief's bare cells / openapi's
-//     silence, matching the Task 7 domains-write.ts precedent).
-//   - add_proxy_whitelisted_ip / remove_proxy_whitelisted_ip: openapi types
-//     `ip` as a bare `string` (no format), but the route source validates
-//     it as `z.union([z.ipv4(), z.ipv6()])` on BOTH the add body and the
-//     delete path segment. Mirrored here via zod's `z.string().ip()`
-//     (accepts v4 or v6, equivalent to the route's union) — an enrichment
-//     from route source; the JSON Schema keeps a plain string (no combined
-//     ipv4-or-ipv6 `format` keyword exists) with a description noting the
-//     accepted shape.
-//   - create_proxy_request: openapi types `countryId`/`proxyCount` as bare
-//     `integer` (no bound), but the route source's `ProxyRequestInput`
-//     enforces `.positive()` on both. Mirrored as `.int().positive()` in
-//     zod and `minimum: 1` in the JSON Schema (enrichment from route
-//     source, same "min side" rule as above).
-//   - All other METHOD/path/body shapes (set_proxy_auto_renew,
-//     cancel_proxy, set_proxy_auth_method, request_proxy_replacement,
-//     delete_proxy_request) matched the brief exactly.
+//   - order_proxy: POST /v1/proxies supports isp-global, residential-global,
+//     mobile-4g / mobile-multisim, legacy residential-isp (default when kind
+//     is omitted for back-compat), and legacy residential-gb. Mobile VPN and
+//     Austria (at) are retired for new orders.
+//   - renew_proxy: POST /v1/proxies/{id}/renew supports `periods` (1, 3, 6, 12)
+//     for ISP US / ISP Global / Residential Global / GB plans, and `months`
+//     (1, 2, 3, 6, 12) for mobile renewals and upgrading a 1-day test24h mobile
+//     line to a full term. Specifying both `periods` and `months` is rejected.
+//   - create_proxy_request: `rotationInterval` uses the real enum (`all`,
+//     `high`, `1min`, `10min`, `30min`) and `countryId`/`proxyCount` enforce
+//     `.int().positive()`.
+//   - set_proxy_credentials: `username`/`password` enforce `.min(1).max(64)`
+//     each; trimming is left to the API.
+//   - add_proxy_whitelisted_ip / remove_proxy_whitelisted_ip: validates `ip`
+//     as IPv4 or IPv6 via `z.string().ip()`.
 //
 // Secret hygiene: set_proxy_credentials carries LIVE proxy credentials in
-// its REQUEST body (the response is just `{ok:true}` — no echo). Per the
+// its REQUEST body (the response is just `{ok:true}`, no echo). Per the
 // same treat-as-secret precedent as get_proxy_auth / get_proxy_list (Phase
 // A) and set_service_password / reset_service_password (services-write.ts),
 // the description says the values are secrets that must never be echoed or
@@ -85,15 +50,48 @@ import { z } from 'zod';
 import { type ToolDefinition } from './types.js';
 import { writeTool, encodeSegment } from './factories.js';
 
-const SCOPE_NOTE =
+export const PROXY_WRITE_SCOPE_NOTE =
   'proxy writes share the same scope as VM/k8s mutations: there is no proxy-specific scope';
 
-const RENEW_PERIODS = [1, 3, 6, 12] as const;
+const SCOPE_NOTE = PROXY_WRITE_SCOPE_NOTE;
+
 const AUTH_METHODS = ['ip', 'password', 'combined'] as const;
 const ROTATION_INTERVALS = ['all', 'high', '1min', '10min', '30min'] as const;
+const RG_TIERS = ['non-geo', 'country', 'full-geo'] as const;
+export const RG_PACKAGES_GB = [1, 2, 5, 10, 50, 100, 250, 500, 1000] as const;
+export const rgPackageGbSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(5),
+  z.literal(10),
+  z.literal(50),
+  z.literal(100),
+  z.literal(250),
+  z.literal(500),
+  z.literal(1000),
+]);
+const MOBILE_PLATFORMS = [
+  'instagram',
+  'twitter',
+  'reddit',
+  'tiktok',
+  'facebook',
+  'linkedin',
+  'pinterest',
+  'bluesky',
+  'other',
+] as const;
+const PERIODS_SCHEMA = z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]);
+const MOBILE_RENEW_MONTHS_SCHEMA = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(6), z.literal(12)]);
+const PROXY_TAGS_SCHEMA = z.array(z.string().max(200)).max(100);
 
 // --- order_proxy (POST /v1/proxies, spends) --------------------------------
-// POST /v1/proxies body is a oneOf: US Residential ISP | GB Residential.
+// POST /v1/proxies body is a oneOf across 5 families:
+//   - isp-global (ISP Proxies Global)
+//   - residential-global (Residential Proxies Global)
+//   - mobile-4g | mobile-multisim (Mobile proxies; mobile-vpn and Austria "at" are retired for new orders)
+//   - residential-isp (legacy US Residential ISP; default when kind is omitted)
+//   - residential-gb (legacy GB Residential bucket)
 const orderProxyInput = z.union([
   z
     .object({
@@ -103,42 +101,201 @@ const orderProxyInput = z.union([
       locationId: z.string().min(1),
       protocol: z.enum(['http', 'socks']),
       authType: z.enum(['password', 'combined']),
+      replacements: z.number().int().min(0).max(2).optional(),
     })
     .strict(),
   z
     .object({
       kind: z.literal('residential-gb'),
       gb: z.number().int().positive(), // bucket: 1,2,5,10,50,100,250,500,1000 (monthly only)
+      payg: z.boolean().optional(),
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal('isp-global'),
+      ips: z.number().int().positive(),
+      placements: z
+        .array(
+          z
+            .object({
+              locationId: z.number().int().positive(),
+              count: z.number().int().positive(),
+            })
+            .strict(),
+        )
+        .max(200)
+        .optional(),
+      periods: PERIODS_SCHEMA.optional(),
+      tags: PROXY_TAGS_SCHEMA.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('residential-global'),
+      tier: z.enum(RG_TIERS),
+      gb: rgPackageGbSchema,
+      autoRenew: z.boolean().optional(),
+      tags: PROXY_TAGS_SCHEMA.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.enum(['mobile-4g', 'mobile-multisim']),
+      quantity: z.number().int().min(1).max(10),
+      location: z.enum(['us', 'de']).optional(),
+      months: PERIODS_SCHEMA.optional(),
+      term: z.literal('test24h').optional(),
+      carrier: z.enum(['att', 'tmobile']).optional(),
+      platform: z.enum(MOBILE_PLATFORMS).optional(),
+      protocol: z.enum(['openvpn', 'wireguard']).optional(),
+    })
+    .strict()
+    .superRefine((val, ctx) => {
+      if (val.term === 'test24h') {
+        if (val.months !== undefined) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['months'],
+            message: 'term "test24h" cannot be combined with months',
+          });
+        }
+        if (val.quantity > 1) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['quantity'],
+            message: 'term "test24h" requires quantity 1',
+          });
+        }
+      }
+    }),
 ]);
 
 export const orderProxy: ToolDefinition = writeTool({
   name: 'order_proxy',
   description:
-    `Order a new residential proxy plan. Mobile lines cannot be ordered with this tool (use the console or ` +
-    `the CLI). Requires scope services:write (${SCOPE_NOTE}). Two shapes: a US ` +
-    `Residential ISP plan {ips, cycle, locationId, protocol, authType} (discover the options and prices ` +
-    `with get_proxy_catalog), or a GB Residential bucket {kind:"residential-gb", gb}. For an ISP plan the ` +
-    `result includes the new proxy list.`,
+    `Order a new proxy plan across all 5 families. Requires scope services:write (${SCOPE_NOTE}). ` +
+    `1) ISP Proxies Global: {kind:"isp-global", ips, placements?, periods?, tags?} (quote with get_isp_global_catalog; ` +
+    `discover placement locationIds with list_isp_global_locations). ` +
+    `2) Residential Proxies Global: {kind:"residential-global", tier, gb, autoRenew?, tags?} (quote with ` +
+    `get_residential_global_catalog). ` +
+    `3) Mobile 4G / Multi-SIM: {kind:"mobile-4g"|"mobile-multisim", quantity, location?, months?|term:"test24h", ` +
+    `carrier?, platform?, protocol?} (quote with get_mobile_proxy_prices; mobile-vpn and Austria "at" are retired ` +
+    `for new orders; term:"test24h" is a 1-day test for a single line only and cannot be combined with months). ` +
+    `4) Legacy US Residential ISP (default when kind is omitted): {kind?:"residential-isp", ips, cycle, locationId, ` +
+    `protocol, authType, replacements?} (quote with get_proxy_catalog). ` +
+    `5) Legacy GB Residential: {kind:"residential-gb", gb, payg?} (quote with get_proxy_catalog). ` +
+    `For ISP plans the result includes the new proxy list.`,
   method: 'POST',
   idempotent: true,
   safety: {
     kind: 'spends',
-    reason: "places a charged order for a new proxy plan",
+    reason: 'places a charged order for a new proxy plan',
   },
-  returnsSecret: "the new proxy endpoints with their usernames and passwords (ISP plans)",
+  returnsSecret: 'the new proxy endpoints with their usernames and passwords (ISP plans)',
   input: orderProxyInput,
   inputSchema: {
     type: 'object',
     properties: {
-      kind: { type: 'string', enum: ['residential-isp', 'residential-gb'], description: 'Plan family; defaults to residential-isp.' },
-      ips: { type: 'integer', minimum: 1, description: 'ISP: IP-count tier (1,3,5,10,20,25,50,100,150,200).' },
-      cycle: { type: 'string', enum: ['day', 'week', 'month'], description: 'ISP: billing cycle.' },
-      locationId: { type: 'string', minLength: 1, description: 'ISP: location id from get_proxy_catalog.' },
-      protocol: { type: 'string', enum: ['http', 'socks'], description: 'ISP: protocol.' },
-      authType: { type: 'string', enum: ['password', 'combined'], description: 'ISP: auth type.' },
-      gb: { type: 'integer', minimum: 1, description: 'GB: bucket tier (1,2,5,10,50,100,250,500,1000; monthly only).' },
+      kind: {
+        type: 'string',
+        enum: ['isp-global', 'residential-global', 'mobile-4g', 'mobile-multisim', 'residential-isp', 'residential-gb'],
+        description: 'Plan family; defaults to residential-isp when omitted.',
+      },
+      ips: {
+        type: 'integer',
+        minimum: 1,
+        description: 'ISP Global or legacy US ISP: IP-count tier (1 to 200).',
+      },
+      placements: {
+        type: 'array',
+        maxItems: 200,
+        description: 'ISP Global: optional initial IP placements by locationId (from list_isp_global_locations).',
+        items: {
+          type: 'object',
+          properties: {
+            locationId: { type: 'integer', minimum: 1, description: 'Target location id from list_isp_global_locations.' },
+            count: { type: 'integer', minimum: 1, description: 'Number of IPs to place in this location.' },
+          },
+          required: ['locationId', 'count'],
+          additionalProperties: false,
+        },
+      },
+      periods: {
+        type: 'integer',
+        enum: [1, 3, 6, 12],
+        description: 'ISP Global: billing periods (bulk discounts for 3, 6, or 12).',
+      },
+      tier: {
+        type: 'string',
+        enum: [...RG_TIERS],
+        description: 'Residential Proxies Global: targeting tier from get_residential_global_catalog.',
+      },
+      gb: {
+        type: 'integer',
+        minimum: 1,
+        description:
+          'Residential Proxies Global (1, 2, 5, 10, 50, 100, 250, 500, or 1000) or legacy GB Residential bucket size.',
+      },
+      autoRenew: {
+        type: 'boolean',
+        description: 'Residential Proxies Global: whether to enable automatic monthly renewal.',
+      },
+      tags: {
+        type: 'array',
+        maxItems: 100,
+        items: { type: 'string', maxLength: 200 },
+        description: 'ISP Global or Residential Proxies Global: optional tags (up to 100 entries, max 200 chars each).',
+      },
+      quantity: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 10,
+        description: 'Mobile (mobile-4g or mobile-multisim): number of lines (1 to 10; must be 1 for term "test24h").',
+      },
+      location: {
+        type: 'string',
+        enum: ['us', 'de'],
+        description: 'Mobile: line location ("us" or "de"; defaults to "us").',
+      },
+      months: {
+        type: 'integer',
+        enum: [1, 3, 6, 12],
+        description: 'Mobile: full-plan term in months (1, 3, 6, or 12; cannot be combined with term "test24h").',
+      },
+      term: {
+        type: 'string',
+        enum: ['test24h'],
+        description: 'Mobile: set to "test24h" for a 1-day product test (quantity must be 1; cannot be combined with months).',
+      },
+      carrier: {
+        type: 'string',
+        enum: ['att', 'tmobile'],
+        description: 'Mobile: optional preferred carrier.',
+      },
+      platform: {
+        type: 'string',
+        enum: [...MOBILE_PLATFORMS],
+        description: 'Mobile: optional target platform.',
+      },
+      cycle: { type: 'string', enum: ['day', 'week', 'month'], description: 'Legacy US ISP: billing cycle.' },
+      locationId: { type: 'string', minLength: 1, description: 'Legacy US ISP: location id from get_proxy_catalog.' },
+      protocol: {
+        type: 'string',
+        enum: ['http', 'socks', 'openvpn', 'wireguard'],
+        description: 'Legacy US ISP: "http" or "socks" (required). Mobile: optional "openvpn" or "wireguard".',
+      },
+      authType: { type: 'string', enum: ['password', 'combined'], description: 'Legacy US ISP: auth type.' },
+      replacements: {
+        type: 'integer',
+        minimum: 0,
+        maximum: 2,
+        description: 'Legacy US ISP: optional paid replacement add-on count (0 to 2).',
+      },
+      payg: {
+        type: 'boolean',
+        description: 'Legacy GB Residential: set true for pay-as-you-go bucket.',
+      },
     },
     required: [],
     additionalProperties: false,
@@ -148,30 +305,41 @@ export const orderProxy: ToolDefinition = writeTool({
 });
 
 // --- renew_proxy (POST /v1/proxies/{id}/renew, spends) ---------------------
-// DEVIATION FROM BRIEF: `periods` is restricted to openapi's documented enum
-// [1,3,6,12] (bulk-discount tiers), not a bare int as the brief's row says.
+
+const renewProxyInput = z
+  .object({
+    id: z.string().min(1),
+    periods: PERIODS_SCHEMA.optional(),
+    months: MOBILE_RENEW_MONTHS_SCHEMA.optional(),
+  })
+  .strict()
+  .superRefine((val, ctx) => {
+    if (val.periods !== undefined && val.months !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['months'],
+        message: 'Specify either periods (ISP/GB/Global) or months (mobile), not both',
+      });
+    }
+  });
 
 export const renewProxy: ToolDefinition = writeTool({
   name: 'renew_proxy',
   description:
     `Renew a proxy service for another billing term. Requires scope services:write (${SCOPE_NOTE}). ISP and ` +
-    `GB plans: periods (1, 3, 6, or 12; default 1) selects how many terms to prolong in one call; bulk ` +
-    `periods carry a discount (3 -> 5%, 6 -> 10%, 12 -> 20%); see get_proxy_catalog for prices. A mobile ` +
-    `line renews for one month here, whatever periods says; other terms are in the console and the CLI. ` +
-    `A GB plan closed because its bandwidth is used up cannot be renewed (409 CONFLICT): order a new GB ` +
-    `plan. id comes from list_proxies.`,
+    `GB plans (including isp-global and residential-global): periods (1, 3, 6, or 12; default 1) selects how ` +
+    `many terms to prolong in one call; bulk periods carry a discount (3 -> 5%, 6 -> 10%, 12 -> 20%); see ` +
+    `get_isp_global_catalog, get_residential_global_catalog, or get_proxy_catalog for prices. Mobile lines: ` +
+    `months (1, 2, 3, 6, or 12; default 1) prolongs a mobile line or upgrades a 1-day test24h mobile line to a ` +
+    `full term (see get_mobile_proxy_prices). Do not pass both periods and months. A GB plan closed because its ` +
+    `bandwidth is used up cannot be renewed (409 CONFLICT): order a new GB plan. id comes from list_proxies.`,
   method: 'POST',
   idempotent: true,
   safety: {
     kind: 'spends',
-    reason: "creates a charged renewal invoice for the proxy service, settled from credit or bonus when available",
+    reason: 'creates a charged renewal invoice for the proxy service, settled from credit or bonus when available',
   },
-  input: z
-    .object({
-      id: z.string().min(1),
-      periods: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]).optional(),
-    })
-    .strict(),
+  input: renewProxyInput,
   inputSchema: {
     type: 'object',
     properties: {
@@ -180,7 +348,14 @@ export const renewProxy: ToolDefinition = writeTool({
         type: 'integer',
         enum: [1, 3, 6, 12],
         default: 1,
-        description: 'How many billing periods to extend (bulk discounts: 3 -> 5%, 6 -> 10%, 12 -> 20%).',
+        description:
+          'ISP / ISP Global / Residential Global / GB: how many billing periods to extend (bulk discounts: 3 -> 5%, 6 -> 10%, 12 -> 20%). Do not combine with months.',
+      },
+      months: {
+        type: 'integer',
+        enum: [1, 2, 3, 6, 12],
+        description:
+          'Mobile lines: number of months to extend (1, 2, 3, 6, or 12; also upgrades a 1-day test24h line to a full term). Do not combine with periods.',
       },
     },
     required: ['id'],
@@ -190,6 +365,7 @@ export const renewProxy: ToolDefinition = writeTool({
   buildBody: (a) => {
     const body: Record<string, unknown> = {};
     if (a.periods !== undefined) body.periods = a.periods;
+    if (a.months !== undefined) body.months = a.months;
     return body;
   },
 });
@@ -199,16 +375,16 @@ export const renewProxy: ToolDefinition = writeTool({
 export const setProxyAutoRenew: ToolDefinition = writeTool({
   name: 'set_proxy_auto_renew',
   description:
-    `Turn a proxy service's auto-renew on or off. Requires scope services:write (${SCOPE_NOTE}). ISP ` +
-    `and mobile services; a GB plan answers INVALID_PARAM. Nothing is charged now; a later automatic renewal is billed on its own ` +
-    `schedule. id comes from list_proxies.`,
+    `Turn a proxy service's auto-renew on or off. Requires scope services:write (${SCOPE_NOTE}). ISP, ` +
+    `isp-global, residential-global, and mobile services (ISP and mobile); a legacy GB plan answers INVALID_PARAM. ` +
+    `Nothing is charged now; a later automatic renewal is billed on its own schedule. id comes from list_proxies.`,
   method: 'POST',
   safety: { kind: 'plain' },
   input: z.object({ id: z.string().min(1), enabled: z.boolean() }).strict(),
   inputSchema: {
     type: 'object',
     properties: {
-      id: { type: 'string', minLength: 1, description: 'Proxy service id from list_proxies (ISP only).' },
+      id: { type: 'string', minLength: 1, description: 'Proxy service id from list_proxies.' },
       enabled: { type: 'boolean', description: 'true enables auto-renew; false disables it.' },
     },
     required: ['id', 'enabled'],
@@ -223,16 +399,16 @@ export const setProxyAutoRenew: ToolDefinition = writeTool({
 export const cancelProxy: ToolDefinition = writeTool({
   name: 'cancel_proxy',
   description:
-    `Cancel a proxy service (ISP, GB Residential, or mobile, any kind). Requires scope services:write ` +
-    `(${SCOPE_NOTE}). Prepaid semantics: flags the service to stop auto-renewing; it stays usable until ` +
-    `its paid expiry, then ends normally (no refund). cancel:true (the ` +
-    `default) cancels at period end; cancel:false undoes a prior cancel and restores auto-renew, except on ` +
-    `a GB plan closed because its bandwidth is used up (409 CONFLICT). id comes ` +
-    `from list_proxies.`,
+    `Cancel a proxy service (any kind: isp-global, residential-global, residential-isp, residential-gb, ` +
+    `mobile-4g, mobile-vpn, or mobile-multisim). Requires scope services:write (${SCOPE_NOTE}). Prepaid ` +
+    `semantics: flags the service to stop auto-renewing; it stays usable until its paid expiry, then ends ` +
+    `normally (no refund). cancel:true (the default) cancels at period end; cancel:false undoes a prior cancel ` +
+    `and restores auto-renew, except on a GB plan closed because its bandwidth is used up (409 CONFLICT). ` +
+    `id comes from list_proxies.`,
   method: 'POST',
   safety: {
     kind: 'destructive',
-    reason: "stops the proxy service from renewing; it stops working at its paid expiry (no refund) unless the cancellation is undone first",
+    reason: 'stops the proxy service from renewing; it stops working at its paid expiry (no refund) unless the cancellation is undone first',
   },
   input: z.object({ id: z.string().min(1), cancel: z.boolean().optional() }).strict(),
   inputSchema: {
@@ -284,7 +460,7 @@ export const setProxyAuthMethod: ToolDefinition = writeTool({
 });
 
 // --- set_proxy_credentials (PUT /v1/proxies/{id}/auth/credentials, disruptive) ---
-// SECURITY: username/password are secrets sent in the REQUEST body — never
+// SECURITY: username/password are secrets sent in the REQUEST body; never
 // echo or log them. The response is just {ok:true} (no echo server-side
 // either). See file header for the min(1)/max(64) enrichment from route
 // source (openapi is silent on the minimum).

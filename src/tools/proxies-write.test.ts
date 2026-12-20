@@ -261,14 +261,27 @@ test('order_proxy: BRANCH-CONFUSION — ISP fields on a GB kind is rejected with
   assert.deepEqual(calls, []);
 });
 
-test('order_proxy: JSON inputSchema documents both branches\' fields with enums', () => {
-  const props = orderProxy.inputSchema.properties as Record<string, { enum?: string[]; type?: string }>;
-  assert.deepEqual(props.kind.enum, ['residential-isp', 'residential-gb']);
+test('order_proxy: JSON inputSchema documents all 5 families with enums', () => {
+  const props = orderProxy.inputSchema.properties as Record<string, { enum?: (string | number)[]; type?: string }>;
+  assert.deepEqual(props.kind.enum, [
+    'isp-global',
+    'residential-global',
+    'mobile-4g',
+    'mobile-multisim',
+    'residential-isp',
+    'residential-gb',
+  ]);
   assert.deepEqual(props.cycle.enum, ['day', 'week', 'month']);
-  assert.deepEqual(props.protocol.enum, ['http', 'socks']);
+  assert.deepEqual(props.protocol.enum, ['http', 'socks', 'openvpn', 'wireguard']);
   assert.deepEqual(props.authType.enum, ['password', 'combined']);
+  assert.deepEqual(props.tier.enum, ['non-geo', 'country', 'full-geo']);
+  assert.deepEqual(props.location.enum, ['us', 'de']);
+  assert.deepEqual(props.term.enum, ['test24h']);
+  assert.deepEqual(props.periods.enum, [1, 3, 6, 12]);
+  assert.deepEqual(props.months.enum, [1, 3, 6, 12]);
   assert.equal(props.ips.type, 'integer');
   assert.equal(props.gb.type, 'integer');
+  assert.equal(props.quantity.type, 'integer');
 });
 
 // --- order_proxy min-side bounds (Task 10 review, route source enrichment) ---
@@ -350,10 +363,35 @@ test('renew_proxy: rejects a periods value outside {1,3,6,12} before any request
   assert.deepEqual(calls, []);
 });
 
-test('renew_proxy: schema mirrors the periods enum and default (deviation from brief)', () => {
+test('renew_proxy: forwards months for mobile renewals and rejects periods + months combined', async () => {
+  for (const months of [1, 2, 3, 6, 12]) {
+    const { client, calls } = fakeWriteClient();
+    const result = await renewProxy.handler(client, { id: 'proxy-m1', months, confirm: true });
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(calls, [{ method: 'POST', path: '/v1/proxies/proxy-m1/renew', body: { months } }]);
+  }
+  const { client, calls } = fakeWriteClient();
+  const bad = await renewProxy.handler(client, { id: 'proxy-m1', periods: 3, months: 3, confirm: true });
+  assert.equal(bad.isError, true);
+  assert.match(textOf(bad), /not both/);
+  assert.deepEqual(calls, []);
+});
+
+test('renew_proxy: rejects a months value outside {1,2,3,6,12} before any request', async () => {
+  const { client, calls } = fakeWriteClient();
+  for (const months of [0, 4, 24]) {
+    const result = await renewProxy.handler(client, { id: 'proxy-m1', months, confirm: true });
+    assert.equal(result.isError, true, `months=${months} must be rejected`);
+    assert.match(textOf(result), /^Error: Invalid input for renew_proxy:/);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('renew_proxy: schema mirrors the periods and months enums', () => {
   const props = renewProxy.inputSchema.properties as Record<string, { enum?: number[]; default?: number }>;
   assert.deepEqual(props.periods.enum, [1, 3, 6, 12]);
   assert.equal(props.periods.default, 1);
+  assert.deepEqual(props.months.enum, [1, 2, 3, 6, 12]);
 });
 
 // --- set_proxy_auto_renew (POST /v1/proxies/{id}/auto-renew, no gate) -----

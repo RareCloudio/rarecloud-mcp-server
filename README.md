@@ -6,7 +6,7 @@ Connect remotely over OAuth at `https://api.rarecloud.io/mcp` (nothing to instal
 
 ## Connect remotely with OAuth (recommended)
 
-You do not need to install Node.js or paste an API token. RareCloud hosts this exact MCP server (all 231 tools, same scopes and `confirm:true` gate) over Streamable HTTP with OAuth 2.1 + PKCE (`S256`), RFC 9728 protected-resource discovery, and RFC 8414 authorization-server discovery at:
+You do not need to install Node.js or paste an API token. RareCloud hosts this exact MCP server (all 259 tools, same scopes and `confirm:true` gate) over Streamable HTTP with OAuth 2.1 + PKCE (`S256`), RFC 9728 protected-resource discovery, and RFC 8414 authorization-server discovery at:
 
 ```text
 https://api.rarecloud.io/mcp
@@ -38,9 +38,9 @@ Prefer running locally over stdio (`npx` / global install) or importing as a lib
 
 ## What it does
 
-Exposes **231 tools** wrapping the RareCloud REST API: **115 read tools** (inspect / list / get / check, always safe) plus **116 write/action tools** (deploy, resize, destroy, order, renew, and similar mutations). 89 of the writes are gated behind an explicit `confirm:true`; the other 27 are plain. See [Safety model](#safety-model) below for how it works.
+Exposes **259 tools** wrapping the RareCloud REST API: **133 read tools** (inspect / list / get / check, always safe) plus **126 write/action tools** (deploy, resize, destroy, order, renew, and similar mutations). 97 of the writes are gated behind an explicit `confirm:true`; the other 29 are plain. See [Safety model](#safety-model) below for how it works.
 
-### Read tools (115)
+### Read tools (133)
 
 | Category | Tool | Purpose |
 |---|---|---|
@@ -129,19 +129,37 @@ Exposes **231 tools** wrapping the RareCloud REST API: **115 read tools** (inspe
 | | `get_cluster_kubeconfig` | Short-lived admin kubeconfig (expires in hours), **live secret** |
 | | `list_cluster_kubeconfigs` | Long-lived kubeconfig credentials, metadata only (token never returned) |
 | | `download_cluster_kubeconfig` | Re-download a long-lived credential's kubeconfig (active-only), **live secret** |
-| Proxies | `list_proxies` | Proxy services (ISP, GB Residential, mobile): id, kind, status, quantity, location, expiry, auto-renew, tags |
-| | `get_proxy_catalog` | Proxy order-wizard catalog: ISP IP-count tiers + GB Residential buckets, pricing |
-| | `get_proxy` | One proxy service: kind, status, quantity, location, expiry / renewal; `closedReason` for a GB plan closed because its bandwidth is used up |
-| | `get_proxy_list` | Live proxy endpoints + credentials for ISP fixed-IP plans and mobile lines (plus optional branded `statusUrl` on mobile), **live secret** |
+| Proxies | `list_proxies` | Proxy services across all kinds (`isp-global`, `residential-global`, `residential-isp`, `residential-gb`, `mobile-4g`, `mobile-vpn`, `mobile-multisim`): id, kind, status, quantity, location, expiry, auto-renew, tags, `apiAccess`; optional `tag` filter |
+| | `get_proxy_catalog` | Legacy residential proxy catalog (US ISP + legacy GB Residential only); see `get_isp_global_catalog`, `get_residential_global_catalog`, and `get_mobile_proxy_prices` for newer products |
+| | `get_proxy` | One proxy service: kind, status, quantity, location, expiry / renewal, tags, `apiAccess`, `endpoint`, `ips`, `residentialGlobal`, `closedReason` |
+| | `get_proxy_list` | Live proxy endpoints + credentials for ISP Proxies Global, legacy US ISP, and mobile lines (plus optional branded `statusUrl` on mobile), **live secret** |
 | | `get_proxy_auth` | Auth settings for a proxy service: method, credentials, IP whitelist, **live secret** |
-| | `list_gb_residential_countries` | Countries selectable when creating a GB Residential proxy-request |
-| | `list_gb_rotation_intervals` | Rotation intervals selectable for a GB Residential proxy-request |
-| | `list_proxy_requests` | Proxy-requests on a GB Residential bucket (country + rotation + count groups) |
-| | `get_proxy_request_list` | Live endpoints + credentials for one GB Residential proxy-request, **live secret** |
-| | `get_proxy_replacements` | IP-replacement allowance + history for a proxy service |
-| | `list_proxy_replacement_locations` | Locations a replacement IP can be placed in (ISP only) |
-| | `get_proxy_bandwidth` | Bandwidth usage of a GB Residential bucket: total, used, available; `state: exhausted` when used up |
-| | `check_proxy` | Live check of every proxy of a service: up/down, exit IP, ISP, geo, latency (a POST: sends a small amount of traffic through each proxy and refreshes the shown location) |
+| | `list_gb_residential_countries` | Countries selectable when creating a legacy GB Residential proxy-request |
+| | `list_gb_rotation_intervals` | Rotation intervals selectable for a legacy GB Residential proxy-request |
+| | `list_proxy_requests` | Proxy-requests on a legacy GB Residential bucket (country + rotation + count groups) |
+| | `get_proxy_request_list` | Live endpoints + credentials for one legacy GB Residential proxy-request, **live secret** |
+| | `check_proxy_request` | Live connectivity check of one legacy GB Residential proxy-request (a POST: sends a small amount of traffic through each proxy in that group) |
+| | `get_proxy_replacements` | IP-replacement allowance + history for a legacy US ISP proxy service |
+| | `list_proxy_replacement_locations` | Locations a replacement IP can be placed in (legacy US ISP only) |
+| | `get_proxy_bandwidth` | Bandwidth usage of a metered proxy plan (`residential-global` or legacy `residential-gb`): total, used, available; `state: exhausted` when used up |
+| | `check_proxy` | Live check of every proxy of a service: up/down, exit IP, ISP, geo, latency (ISP Global, legacy US ISP, legacy GB, mobile; not `residential-global`) |
+| | `get_isp_global_catalog` | ISP Proxies Global catalog: monthly IP-count tiers (1 to 200 IPs), EUR + USD prices, bulk period discounts, availability |
+| | `list_isp_global_countries` | Countries available for ISP Proxies Global location filtering, with counts |
+| | `list_isp_global_locations` | Search orderable ISP Proxies Global locations (`country`, `region`, `city`, `q`, `page`) |
+| | `list_proxy_locations` | Search target locations for an existing ISP Proxies Global plan (`country`, `region`, `city`, `q`, `page`) |
+| | `list_proxy_ips` | Per-IP list of an ISP Proxies Global plan: `proxyId`, host, port, location, `changesLeft`, username (no password) |
+| | `get_proxy_usage` | Traffic totals (bandwidth up/down, requests) for an ISP Proxies Global plan over 7, 30, or 90 days |
+| | `get_residential_global_catalog` | Residential Proxies Global catalog: tiers (`non-geo`, `country`, `full-geo`), targeting capabilities, GB packages (1 to 1000 GB), EUR + USD pricing, availability |
+| | `list_residential_global_countries` | Selectable countries for Residential Proxies Global targeting on a tier |
+| | `list_residential_global_regions` | Selectable regions/states for Residential Proxies Global targeting on a tier (optional `country`) |
+| | `list_residential_global_cities` | Selectable cities for Residential Proxies Global targeting on a tier (optional `country`, `region`) |
+| | `list_residential_global_asns` | Selectable ASNs (ISPs) for Residential Proxies Global targeting on a tier (optional `country`, `region`, `city`) |
+| | `get_residential_global_credentials` | Gateway endpoint, regional endpoints, protocols, and username/password for a Residential Proxies Global plan, **live secret** |
+| | `get_proxy_auto_top_up` | Automatic Add GB top-up settings on a Residential Proxies Global plan (`enabled`, `thresholdGb`, `packageGb`, `monthlyMax`, `usedThisPeriod`) |
+| | `list_proxy_presets` | Saved endpoint builder presets on a Residential Proxies Global plan |
+| | `get_mobile_proxy_prices` | Per-kind / location monthly and 1-day test (`test24h`) mobile proxy prices in account currency |
+| | `get_proxy_vpn_config` | Plain-text OpenVPN (`.ovpn`) or WireGuard (`.conf`) config file for a legacy `mobile-vpn` line, **live secret** |
+| | `list_proxy_tags` | Distinct proxy tags across the account with usage counts |
 | | `get_proxy_auto_rotation` | Deprecated (retires 2026-12-10 10:00 UTC): legacy interval auto-rotation settings of a mobile line; use `get_proxy_ip_schedule` |
 | | `get_proxy_ip_schedule` | Mobile 4G / VPN IP change schedule: `managed` vs daily `times`, pause state, IANA `timeZone`, account `batches`, `lastChange` / `nextChange` |
 | AI Sandboxes | `list_sandboxes` | Sandboxes: id, name, status, template, image, labels, env names (never values), run mode, expiry |
@@ -162,9 +180,9 @@ Exposes **231 tools** wrapping the RareCloud REST API: **115 read tools** (inspe
 
 Tools marked **live secret** return a real credential (a kubeconfig bearer token, proxy `ip:port:user:pass`, an S3 secret access key, or a registry credential secret). Their descriptions carry the standard SECURITY sentence (see [Safety model](#safety-model)).
 
-### Write / action tools (116)
+### Write / action tools (126)
 
-The **Safety** column is each tool's kind (see [Safety model](#safety-model)). **spends**, **destructive**, **disruptive** and **sensitive** tools are gated (89 tools): they refuse to run, making **no** API call, unless the call passes `confirm:true`, so an agent must surface the action and its cost or consequence to the user first. **plain** tools (27) cost nothing, tear nothing down, and run without confirmation.
+The **Safety** column is each tool's kind (see [Safety model](#safety-model)). **spends**, **destructive**, **disruptive** and **sensitive** tools are gated (97 tools): they refuse to run, making **no** API call, unless the call passes `confirm:true`, so an agent must surface the action and its cost or consequence to the user first. **plain** tools (29) cost nothing, tear nothing down, and run without confirmation.
 
 | Category | Tool | Safety | Purpose |
 |---|---|---|---|
@@ -258,17 +276,27 @@ The **Safety** column is each tool's kind (see [Safety model](#safety-model)). *
 | Support | `create_ticket` | **sensitive** | Open a support ticket |
 | | `reply_ticket` | **sensitive** | Post a reply to an existing support ticket |
 | | `close_ticket` | plain | Close a support ticket |
-| Proxies | `order_proxy` | **spends** | Order a new residential proxy plan: ISP or GB Residential, not mobile (returns a **live secret**) |
-| | `renew_proxy` | **spends** | Renew a proxy service for another billing term (a GB plan whose bandwidth is used up cannot be renewed) |
-| | `set_proxy_auto_renew` | plain | Turn auto-renew on/off for an ISP or mobile service |
-| | `cancel_proxy` | **destructive** | Cancel a proxy service |
+| Proxies | `order_proxy` | **spends** | Order a new proxy plan across all 5 families: `isp-global`, `residential-global`, `mobile-4g` / `mobile-multisim` (incl. 1-day `test24h` trial), legacy `residential-isp`, or legacy `residential-gb` (returns a **live secret** on ISP orders) |
+| | `renew_proxy` | **spends** | Renew a proxy service (`periods` 1/3/6/12 for ISP/GB/Global, or `months` 1/2/3/6/12 for mobile renewals and upgrading a 1-day `test24h` line) |
+| | `set_proxy_auto_renew` | plain | Turn auto-renew on/off for ISP, `isp-global`, `residential-global`, or mobile services |
+| | `cancel_proxy` | **destructive** | Cancel a proxy service (any kind) |
+| | `set_proxy_tags` | plain | Replace the tags on any proxy service (`[]` clears them) |
+| | `set_proxy_format` | **disruptive** | Switch a legacy US Residential ISP service's protocol between `http` and `socks` |
 | | `set_proxy_auth_method` | **disruptive** | Switch a proxy service's authentication method |
 | | `set_proxy_credentials` | **disruptive** | Set a proxy service's username/password |
+| | `regenerate_proxy_credentials` | **disruptive** | Regenerate a mobile non-VPN line's username and password immediately (returns a **live secret**) |
 | | `add_proxy_whitelisted_ip` | plain | Add an IP to a proxy service's whitelist |
 | | `remove_proxy_whitelisted_ip` | **destructive** | Remove an IP from a proxy service's whitelist |
 | | `request_proxy_replacement` | **disruptive** | Request an IP replacement, consuming the monthly allowance; optional `locationId` / `locationLabel` from `list_proxy_replacement_locations` move the new IP |
-| | `create_proxy_request` | plain | Create a proxy-request on a GB Residential bucket |
-| | `delete_proxy_request` | **destructive** | Delete a proxy-request from a GB Residential bucket |
+| | `create_proxy_request` | plain | Create a proxy-request on a legacy GB Residential bucket |
+| | `delete_proxy_request` | **destructive** | Delete a proxy-request from a legacy GB Residential bucket |
+| | `place_isp_global_ips` | **disruptive** | Assign unplaced IPs on an ISP Proxies Global plan to selected locations |
+| | `move_isp_global_ip` | **disruptive** | Move one IP on an ISP Proxies Global plan to a new location (spends a location change) |
+| | `move_isp_global_ips` | **disruptive** | Batch move up to 1000 IPs on an ISP Proxies Global plan (supports `dryRun:true`) |
+| | `top_up_proxy` | **spends** | Buy an Add GB package (1 to 1000 GB) for an active Residential Proxies Global plan |
+| | `set_proxy_auto_top_up` | **spends** | Configure automatic Add GB top-ups on a Residential Proxies Global plan |
+| | `create_proxy_preset` | plain | Save a reusable endpoint builder preset on a Residential Proxies Global plan (max 25) |
+| | `delete_proxy_preset` | **destructive** | Delete a saved endpoint builder preset from a Residential Proxies Global plan |
 | | `set_proxy_auto_rotation` | **disruptive** | Deprecated (retires 2026-12-10 10:00 UTC): legacy mobile interval auto-rotation; use `set_proxy_ip_schedule` |
 | | `rotate_proxy` | **disruptive** | Deprecated (retires 2026-12-10 10:00 UTC): legacy on-demand mobile rotation; use `set_proxy_ip_schedule` (or Multi-SIM) |
 | | `set_proxy_ip_schedule` | **disruptive** | Switch a mobile 4G / VPN line between `managed` IP changes and up to 24 daily `times` with named account `batches` (or pause with `enabled:false`) |
@@ -287,7 +315,7 @@ The **Safety** column is each tool's kind (see [Safety model](#safety-model)). *
 
 Notably absent by design: no password/2FA changes, no sub-user invites, no payment-method or API-token management, no credit top-up, no invoice payment, no affiliate activate/withdraw, and no way to change a resource's API access. Those are identity, credential, or raw-money-movement operations that stay out of an agent's reach: they have no tool at all (see [Security](#security)). Registry robot credentials (`create_registry_credential`, `create_registry_kubernetes_manifest`) are a different class: infrastructure access, like SSH keys and kubeconfigs, so they have tools, gated as **sensitive** and shown once. Sandbox port exposure has no tool either, for a different reason: the API answers 501 for it (preview URLs are not part of AI Sandboxes v1).
 
-Not covered by a tool yet, but available in the console and the CLI: sandbox sizes and custom resources, ordering mobile proxy lines and renewing them for other than one month, mobile proxy prices, regenerating mobile credentials, VPN config files, proxy tags, switching an ISP proxy's protocol, the live check of a single proxy-request, the billing alert's runway threshold, and the web console URL.
+Not covered by a tool yet, but available in the console and the CLI: the billing alert's runway threshold and the web console URL.
 
 ## Safety model
 
@@ -304,7 +332,7 @@ Every read tool only inspects account state and is always safe to call. Every wr
 - **Gated tools refuse with zero API calls unless the call passes `confirm: true`.** No side effect, no partial charge, nothing to undo. The refusal says what the tool would have done, for example `stop_service was NOT executed because it is disruptive: it powers the server off; everything running on it stops until it is started again.`, so the agent can go back to you for an explicit go-ahead. The confirm is per call; there is no "confirm once, run twice" shortcut.
 - **Every description ends with one standard `Safety:` sentence** naming the kind and the concrete consequence, so the agent sees the same information before it calls.
 - **Every tool carries MCP annotations.** All reads set `readOnlyHint: true` (so a client can auto-approve them), plus `idempotentHint: true` and `destructiveHint: false`. All writes set `readOnlyHint: false`, and `destructiveHint` is true for destructive and disruptive tools, so an MCP client's own guardrails can treat those more cautiously. Every tool sets `openWorldHint: true` (it talks to the live RareCloud API).
-- **Credentials are marked.** Tools whose result contains a live credential (`deploy_service` and `reinstall_service` when they return a one-time console password, `deploy_service` also when a one-click app order returns a generated `appPassword`, the only copy of the server's root password as generated. For an app with a web login of its own it is also that login's first password; for an app whose login is `root` it opens a page on the server that shows the app's own secret: the description tells the agent to give it to the user once and write it nowhere else, `order_proxy` for an ISP plan's proxy list, `create_cluster_kubeconfig`, `create_object_storage_key`, `create_registry_credential`, `create_registry_kubernetes_manifest`, `get_cluster_kubeconfig`, `download_cluster_kubeconfig`, `get_proxy_list`, `get_proxy_auth`, `get_proxy_request_list`) carry one standard sentence: *SECURITY: the result contains ..., a live credential. Treat it as a secret: do not repeat it to the user, or write it to files or logs, unless the user explicitly asks; pass it straight to whatever needs it.* Tools that take a secret as input (`set_service_password`, `reset_service_password`, `set_proxy_credentials`, and `create_sandbox` for its `env` values) tell the agent never to echo the value back. `create_sandbox` never returns `env` values: the result names the variables only (`envKeys`).
+- **Credentials are marked.** Tools whose result contains a live credential (`deploy_service` and `reinstall_service` when they return a one-time console password, `deploy_service` also when a one-click app order returns a generated `appPassword`, the only copy of the server's root password as generated. For an app with a web login of its own it is also that login's first password; for an app whose login is `root` it opens a page on the server that shows the app's own secret: the description tells the agent to give it to the user once and write it nowhere else, `order_proxy` for an ISP plan's proxy list, `regenerate_proxy_credentials`, `create_cluster_kubeconfig`, `create_object_storage_key`, `create_registry_credential`, `create_registry_kubernetes_manifest`, `get_cluster_kubeconfig`, `download_cluster_kubeconfig`, `get_proxy_list`, `get_proxy_auth`, `get_proxy_request_list`, `get_residential_global_credentials`, `get_proxy_vpn_config`) carry one standard sentence: *SECURITY: the result contains ..., a live credential. Treat it as a secret: do not repeat it to the user, or write it to files or logs, unless the user explicitly asks; pass it straight to whatever needs it.* Tools that take a secret as input (`set_service_password`, `reset_service_password`, `set_proxy_credentials`, and `create_sandbox` for its `env` values) tell the agent never to echo the value back. `create_sandbox` never returns `env` values: the result names the variables only (`envKeys`).
 
 ### User data on a cloud VM
 
@@ -326,7 +354,7 @@ In the console you can switch **API access** off for any service (VPS, cloud VM,
 
 ### Safe retries (idempotency keys)
 
-A dropped connection after the API created something used to leave the agent guessing whether to retry, and a retry could create a second VM or charge twice. The 48 write tools that map to a route where the API honours an `Idempotency-Key` take an optional `idempotency_key` input (1 to 255 printable ASCII characters): reuse the same value if you retry the exact same request, and the API runs it at most once and returns the first answer again.
+A dropped connection after the API created something used to leave the agent guessing whether to retry, and a retry could create a second VM or charge twice. The 53 write tools that map to a route where the API honours an `Idempotency-Key` take an optional `idempotency_key` input (1 to 255 printable ASCII characters): reuse the same value if you retry the exact same request, and the API runs it at most once and returns the first answer again.
 
 - Without `idempotency_key`, the server makes a fresh UUIDv4 key for the call and, if the connection drops or times out before the answer arrives, retries **once** with that same key.
 - If the API says the first request with that key is still running (`409 IDEMPOTENCY_IN_PROGRESS`), the server waits the `Retry-After` time (at most 10 seconds) and asks again with the same key, up to 3 times.
@@ -335,9 +363,9 @@ A dropped connection after the API created something used to leave the agent gue
 - The confirm gate still comes first: without `confirm:true` a gated tool makes no key and no request.
 - No other POST ever carries the header, and no other request is ever retried.
 
-The tools: `add_account_ssh_key`, `add_cluster_pool`, `add_firewall_rule`, `add_load_balancer_member`, `add_proxy_whitelisted_ip`, `add_service_ssh_key`, `add_service_ssh_key_to_library`, `cancel_service`, `change_billing_cycle`, `create_bucket`, `create_cluster_kubeconfig`, `create_firewall`, `create_load_balancer`, `create_network`, `create_object_storage_key`, `create_proxy_request`, `create_registry_credential`, `create_sandbox`, `create_service_backup`, `create_snapshot`, `create_ticket`, `create_volume`, `deploy_service`, `enable_cluster_ha`, `enable_object_storage`, `enable_registry`, `link_registry_cluster`, `manage_account_contact`, `order_proxy`, `reboot_service`, `redeem_voucher`, `register_domain`, `register_domains`, `reinstall_service`, `renew_domain`, `renew_proxy`, `renew_service`, `reply_ticket`, `request_proxy_replacement`, `request_quota_increase`, `reserve_ip`, `reset_service_password`, `resize_service`, `set_cluster_scale`, `start_service`, `stop_service`, `transfer_domain`, `upgrade_service`.
+The tools: `add_account_ssh_key`, `add_cluster_pool`, `add_firewall_rule`, `add_load_balancer_member`, `add_proxy_whitelisted_ip`, `add_service_ssh_key`, `add_service_ssh_key_to_library`, `cancel_service`, `change_billing_cycle`, `create_bucket`, `create_cluster_kubeconfig`, `create_firewall`, `create_load_balancer`, `create_network`, `create_object_storage_key`, `create_proxy_preset`, `create_proxy_request`, `create_registry_credential`, `create_sandbox`, `create_service_backup`, `create_snapshot`, `create_ticket`, `create_volume`, `deploy_service`, `enable_cluster_ha`, `enable_object_storage`, `enable_registry`, `link_registry_cluster`, `manage_account_contact`, `move_isp_global_ip`, `move_isp_global_ips`, `order_proxy`, `place_isp_global_ips`, `reboot_service`, `redeem_voucher`, `register_domain`, `register_domains`, `reinstall_service`, `renew_domain`, `renew_proxy`, `renew_service`, `reply_ticket`, `request_proxy_replacement`, `request_quota_increase`, `reserve_ip`, `reset_service_password`, `resize_service`, `set_cluster_scale`, `start_service`, `stop_service`, `top_up_proxy`, `transfer_domain`, `upgrade_service`.
 
-For anything outside the 116 write tools, the agent can read, recommend, and generate Terraform/CLI commands. You copy-paste them or run them via [the RareCloud CLI](https://github.com/RareCloudio/rarecloud-cli).
+For anything outside the 126 write tools, the agent can read, recommend, and generate Terraform/CLI commands. You copy-paste them or run them via [the RareCloud CLI](https://github.com/RareCloudio/rarecloud-cli).
 
 ## Local install (stdio via npx)
 
@@ -495,14 +523,14 @@ Then point Claude Desktop at your local checkout:
 npm test
 ```
 
-Tests run on the built-in Node test runner (`node:test`) via `tsx`: no build step, no network. Each tool is exercised against an injected mock client that records the request path and returns a canned payload, so the suite asserts path construction, input-schema shape, JSON-vs-raw output, secret-handling guidance, and error mapping without ever calling the live API. For write tools, the same fake-client harness also proves every gated tool (89, pinned by name and kind) refuses with its reason and makes zero requests when `confirm` is omitted, that every tool carries the right MCP annotations, that both the zod input and the JSON `inputSchema` enforce the same bounds (mirrored both layers), and that every dynamic path segment is guarded against path traversal. Further tests drop the first answer of an idempotent request and prove the retry reuses the same key, pin which tools take `idempotency_key` against the API's covered routes, and pin the `RESOURCE_PROTECTED` error text. A registry invariant test pins the exposed tool count (231) and enforces unique names, well-formed schemas, and, for the write-scope surfaces, an exact pinned set of tool names per scope, so a future change can't silently add a tool under the wrong scope.
+Tests run on the built-in Node test runner (`node:test`) via `tsx`: no build step, no network. Each tool is exercised against an injected mock client that records the request path and returns a canned payload, so the suite asserts path construction, input-schema shape, JSON-vs-raw output, secret-handling guidance, and error mapping without ever calling the live API. For write tools, the same fake-client harness also proves every gated tool (97, pinned by name and kind) refuses with its reason and makes zero requests when `confirm` is omitted, that every tool carries the right MCP annotations, that both the zod input and the JSON `inputSchema` enforce the same bounds (mirrored both layers), and that every dynamic path segment is guarded against path traversal. Further tests drop the first answer of an idempotent request and prove the retry reuses the same key, pin which tools take `idempotency_key` against the API's covered routes, and pin the `RESOURCE_PROTECTED` error text. A registry invariant test pins the exposed tool count (259) and enforces unique names, well-formed schemas, and, for the write-scope surfaces, an exact pinned set of tool names per scope, so a future change can't silently add a tool under the wrong scope.
 
 ## Security
 
 - Tokens never touch shell history (we use env vars, not CLI flags).
 - Each tool maps 1:1 to a RareCloud API endpoint; the MCP server doesn't aggregate or transform data beyond what the API returns.
 - **Scope is exact-match per token, enforced server-side.** A token only unlocks the tools whose scope it carries; there is no wildcard scope matching (`*:read` does not imply `services:read`) and no client-side scope bypass: an unscoped or under-scoped token gets the API's own `[PERMISSION_DENIED]` response back.
-- **Writes exist and are gated.** 116 of the 231 tools mutate state. The 89 that spend money, destroy something, disrupt something running, or are security-sensitive require `confirm:true` and make no API call at all without it (see [Safety model](#safety-model)). The remaining 27 are plain (no charge, nothing torn down) and run without confirmation once the token's scope allows them.
+- **Writes exist and are gated.** 126 of the 259 tools mutate state. The 97 that spend money, destroy something, disrupt something running, or are security-sensitive require `confirm:true` and make no API call at all without it (see [Safety model](#safety-model)). The remaining 29 are plain (no charge, nothing torn down) and run without confirmation once the token's scope allows them.
 - **No identity/credential/money-movement surface, by design, not by gate.** Password/2FA changes, sub-user invites, payment-method management, API-token management, credit top-up, invoice payment, and affiliate activate/withdraw, and the per-resource API access switch, have no tool here at all: an agent holding even a maximally-scoped token cannot reach them. A registry test pins this exclusion list so a future change can't quietly add one back.
 - The tools that return live credentials (kubeconfigs, proxy endpoint/auth lists, one-time console passwords) carry the standard SECURITY sentence so the agent doesn't echo them back unprompted.
 - Disconnect an OAuth connection or revoke a personal token at any time: **Dashboard → Account → API tokens**. Revocation is instant, no propagation delay.

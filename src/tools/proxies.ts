@@ -1,12 +1,8 @@
-// Residential-proxy tools — read-only views of the legacy residential-proxy
-// product. Two flavors: ISP (fixed IP-count plans whose endpoints are listed
-// directly) and GB Residential (bandwidth buckets on which you create
-// "proxy-requests" — country + rotation-interval groups that allocate
-// endpoints). Reads here cover: the service list/detail, the live proxy list,
-// auth settings, GB metadata (countries, rotation intervals), the
-// proxy-requests list + their per-request proxy lists, and the replacement
-// allowance. Ordering, renewing, cancelling, and changing
-// auth/whitelist are the write tools in proxies-write.ts.
+// Proxy READ tools: service list/detail, live proxy list, auth settings,
+// legacy US ISP / GB Residential metadata and proxy-requests, replacement
+// allowance, bandwidth, live check, and mobile rotation / IP schedules.
+// ISP Proxies Global, Residential Proxies Global, mobile prices, VPN config,
+// proxy tags, and per-request live check live in proxies-global.ts.
 //
 // get_proxy_list and get_proxy_request_list return LIVE proxy credentials
 // (ip, port, username, password), and get_proxy_auth returns the proxy
@@ -27,18 +23,56 @@ const proxyIdSchema = {
   additionalProperties: false,
 };
 
-// --- fixed reads, no input -------------------------------------------------
+// --- list and catalog reads ------------------------------------------------
 
-export const listProxies = readList(
-  'list_proxies',
-  '/v1/proxies',
-  'List your proxy services: id, kind (residential-isp, residential-gb, mobile-4g, mobile-vpn or mobile-multisim), status, quantity, location, expiry, auto-renew and tags. Use for "what proxy services do I have?" or to find a proxy service id.',
-);
+const listProxiesInput = z
+  .object({
+    tag: z.string().max(200).optional(),
+  })
+  .strict();
+
+export const listProxies: ToolDefinition = defineReadTool({
+  name: 'list_proxies',
+  description:
+    'List your proxy services across all kinds (isp-global, residential-global, residential-isp, residential-gb, ' +
+    'mobile-4g, mobile-vpn, or mobile-multisim): id, kind, status, quantity, location, expiry, auto-renew, tags, ' +
+    'and apiAccess ("full", or "read_only" when protected in the console). Pass an optional tag to filter by tag ' +
+    '(case-insensitive; list existing tags with list_proxy_tags). Use for "what proxy services do I have?" or to ' +
+    'find a proxy service id.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      tag: {
+        type: 'string',
+        maxLength: 200,
+        description: 'Optional tag filter (case-insensitive). Omit to list all proxy services.',
+      },
+    },
+    additionalProperties: false,
+  },
+  async handler(client, args) {
+    const parsed = listProxiesInput.safeParse(args);
+    if (!parsed.success) {
+      return errorResult(`Invalid input for list_proxies: ${formatZodError(parsed.error)}`);
+    }
+    try {
+      const trimmed = parsed.data.tag?.trim();
+      const path = trimmed ? `/v1/proxies?${new URLSearchParams({ tag: trimmed }).toString()}` : '/v1/proxies';
+      return jsonResult(await client.get(path));
+    } catch (e) {
+      return errorResult(e instanceof APIError ? e.message : (e as Error).message);
+    }
+  },
+});
 
 export const getProxyCatalog = readList(
   'get_proxy_catalog',
   '/v1/proxies/catalog',
-  'Get the residential proxy catalog for the order wizard: ISP IP-count tiers with EUR + USD pricing per Day/Week/Month, orderable locations, protocol + authentication options, plus a `gb` section of monthly GB Residential bandwidth-bucket tiers (EUR + USD). Use to quote what an ISP plan or a GB bucket costs before recommending or ordering a proxy service. No input.',
+  'Get the legacy residential proxy catalog (US Residential ISP and legacy GB Residential only): ISP IP-count ' +
+    'tiers with EUR + USD pricing per Day/Week/Month, orderable locations, protocol + authentication options, ' +
+    'plus a `gb` section of monthly GB Residential bandwidth-bucket tiers (EUR + USD). For newer proxy products ' +
+    'use get_isp_global_catalog (ISP Proxies Global), get_residential_global_catalog (Residential Proxies Global), ' +
+    'or get_mobile_proxy_prices (mobile 4G and Multi-SIM). No input.',
 );
 
 export const listGbResidentialCountries = readList(
@@ -58,7 +92,12 @@ export const listGbRotationIntervals = readList(
 export const getProxy = readOne(
   'get_proxy',
   '/v1/proxies',
-  'Get one proxy service: kind (residential-isp, residential-gb, mobile-4g, mobile-vpn or mobile-multisim), status, quantity, location, and expiry/renewal. closedReason bandwidth_exhausted means a GB plan whose bandwidth is used up: its status is expired and it cannot be renewed, so order a new GB plan. Use after list_proxies to inspect a single service. The id comes from list_proxies.',
+  'Get one proxy service: kind (isp-global, residential-global, residential-isp, residential-gb, mobile-4g, ' +
+    'mobile-vpn, or mobile-multisim), status, quantity, location, expiry/renewal, tags, apiAccess ("full", or ' +
+    '"read_only" when protected in the console), and kind-specific fields such as endpoint, ips (ISP Proxies Global), ' +
+    'and residentialGlobal (Residential Proxies Global). closedReason bandwidth_exhausted means a GB plan whose ' +
+    'bandwidth is used up: its status is expired and it cannot be renewed, so order a new GB plan. Use after ' +
+    'list_proxies to inspect a single service. The id comes from list_proxies.',
   'id',
   { idSource: 'list_proxies' },
 );
@@ -69,12 +108,15 @@ export const getProxyList = readTool({
   name: 'get_proxy_list',
   description:
     'List the live proxy endpoints and credentials (ip, port, username, password) for an active proxy service: ' +
-    'direct endpoints for ISP fixed-IP plans, and live mobile endpoints plus optional branded statusUrl (current ' +
-    'IP check link) on 4G and Multi-SIM mobile lines (legacy rotationUrl retires on 2026-12-10 10:00 UTC; use ' +
-    'get_proxy_ip_schedule and set_proxy_ip_schedule instead). Legacy mobile VPN (mobile-vpn) lines connect via ' +
-    'their VPN config file rather than host:port, so get_proxy_list returns only statusUrl (or legacy rotationUrl ' +
-    'before cutover) and may return an empty list when neither is present. For a GB Residential bucket the endpoints ' +
-    'live under its proxy-requests instead (use list_proxy_requests + get_proxy_request_list). The id comes from list_proxies.',
+    'direct endpoints for ISP Proxies Global (isp-global) and legacy US ISP (residential-isp) plans, and live ' +
+    'mobile endpoints plus optional branded statusUrl (current IP check link) on 4G and Multi-SIM mobile lines ' +
+    '(legacy rotationUrl retires on 2026-12-10 10:00 UTC; use get_proxy_ip_schedule and set_proxy_ip_schedule ' +
+    'instead). Legacy mobile VPN (mobile-vpn) lines connect via their VPN config file (download with ' +
+    'get_proxy_vpn_config) rather than host:port, so get_proxy_list returns only statusUrl (or legacy rotationUrl ' +
+    'before cutover) and may return an empty list when neither is present. For Residential Proxies Global ' +
+    '(residential-global), use get_residential_global_credentials instead. For a legacy GB Residential bucket the ' +
+    'endpoints live under its proxy-requests instead (use list_proxy_requests + get_proxy_request_list). ' +
+    'The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   returnsSecret: 'the proxy endpoints with their usernames and passwords',
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/proxy-list`,
@@ -106,9 +148,8 @@ export const getProxyReplacements = readTool({
 });
 
 // --- two-param path --------------------------------------------------------
-// /v1/proxies/{id}/proxy-requests/{reqId}/proxy-list — inputs named id +
-// request_id (per the task brief). Returns live credentials — same secret
-// handling as get_proxy_list.
+// /v1/proxies/{id}/proxy-requests/{reqId}/proxy-list: inputs named id +
+// request_id. Returns live credentials, same secret handling as get_proxy_list.
 
 export const getProxyRequestList = readTool({
   name: 'get_proxy_request_list',
@@ -139,10 +180,11 @@ export const getProxyRequestList = readTool({
 export const getProxyBandwidth = readTool({
   name: 'get_proxy_bandwidth',
   description:
-    'Get the bandwidth usage of a GB Residential bandwidth bucket: unit (e.g. MB), total, used and available. ' +
-    'state exhausted means the bandwidth is used up and the plan is closed: order a new GB plan. ' +
-    'Use to see how much of a GB bucket is left before creating more proxy-requests or ordering a bigger bucket. ' +
-    'GB Residential only: ISP and mobile services return an INVALID_PARAM error. The id comes from list_proxies.',
+    'Get the bandwidth usage of a metered proxy plan (both residential-global and legacy residential-gb): unit ' +
+    '(e.g. GB or MB), total, used, and available. state exhausted means the bandwidth is used up: for legacy ' +
+    'residential-gb the plan is closed (order a new GB plan); for residential-global add traffic with top_up_proxy ' +
+    'or configure set_proxy_auto_top_up. Metered plans only: ISP and mobile services return an INVALID_PARAM error ' +
+    '(for ISP Proxies Global traffic totals, use get_proxy_usage). The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/bandwidth`,
 });
@@ -161,10 +203,11 @@ export const checkProxy: ToolDefinition = defineReadTool({
   description:
     'Run a live check on every proxy of a service: the API routes a small request through each one and reports ' +
     'ip, port, up (true/false), the real exit IP, ISP, city, country, countryCode, latencyMs and routed. Use to ' +
-    'confirm a proxy works or to see where it actually exits. Any proxy kind (ISP, GB Residential, mobile). ' +
-    'Side effects: it sends a small amount of traffic through each proxy (on GB Residential and mobile this ' +
-    'uses a negligible amount of bandwidth), and it refreshes the location the API shows for the service from ' +
-    'the exit it finds. It changes nothing else. The id comes from list_proxies.',
+    'confirm a proxy works or to see where it actually exits. Supported on isp-global, residential-isp, ' +
+    'residential-gb, and mobile lines (residential-global is not supported here; for a single GB Residential ' +
+    'proxy-request use check_proxy_request). Side effects: it sends a small amount of traffic through each proxy ' +
+    '(on GB Residential and mobile this uses a negligible amount of bandwidth), and it refreshes the location the ' +
+    'API shows for the service from the exit it finds. It changes nothing else. The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   async handler(client, args) {
     const parsed = checkProxyInput.safeParse(args);
