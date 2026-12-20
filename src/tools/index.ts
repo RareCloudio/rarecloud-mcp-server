@@ -1,5 +1,5 @@
 // Single registry of all tools exposed by this MCP server. Keep this file
-// short — adding a new tool = import + push.
+// short: adding a new tool = import + push.
 
 import type { ToolDefinition } from './types.js';
 import {
@@ -109,6 +109,26 @@ import {
   getProxyAutoRotation,
   getProxyIpSchedule,
 } from './proxies.js';
+import {
+  getIspGlobalCatalog,
+  listIspGlobalCountries,
+  listIspGlobalLocations,
+  listProxyLocations,
+  listProxyIps,
+  getProxyUsage,
+  getResidentialGlobalCatalog,
+  listResidentialGlobalCountries,
+  listResidentialGlobalRegions,
+  listResidentialGlobalCities,
+  listResidentialGlobalAsns,
+  getResidentialGlobalCredentials,
+  getProxyAutoTopUp,
+  listProxyPresets,
+  getMobileProxyPrices,
+  getProxyVpnConfig,
+  listProxyTags,
+  checkProxyRequest,
+} from './proxies-global.js';
 import {
   setServiceHostname,
   deployService,
@@ -239,6 +259,18 @@ import {
   setProxyIpSchedule,
 } from './proxies-write.js';
 import {
+  placeIspGlobalIps,
+  moveIspGlobalIp,
+  moveIspGlobalIps,
+  topUpProxy,
+  setProxyAutoTopUp,
+  createProxyPreset,
+  deleteProxyPreset,
+  setProxyTags,
+  setProxyFormat,
+  regenerateProxyCredentials,
+} from './proxies-global-write.js';
+import {
   listSandboxes,
   getSandbox,
   listSandboxTemplates,
@@ -351,7 +383,7 @@ export const TOOLS: ToolDefinition[] = [
   getClusterKubeconfig,
   listClusterKubeconfigs,
   downloadClusterKubeconfig,
-  // Proxies ("residential proxy services — ISP plans + GB Residential buckets")
+  // Proxies (ISP Proxies Global, Residential Proxies Global, mobile, legacy US ISP + GB Residential)
   listProxies,
   getProxyCatalog,
   getProxy,
@@ -367,6 +399,24 @@ export const TOOLS: ToolDefinition[] = [
   listProxyReplacementLocations,
   getProxyAutoRotation,
   getProxyIpSchedule,
+  getIspGlobalCatalog,
+  listIspGlobalCountries,
+  listIspGlobalLocations,
+  listProxyLocations,
+  listProxyIps,
+  getProxyUsage,
+  getResidentialGlobalCatalog,
+  listResidentialGlobalCountries,
+  listResidentialGlobalRegions,
+  listResidentialGlobalCities,
+  listResidentialGlobalAsns,
+  getResidentialGlobalCredentials,
+  getProxyAutoTopUp,
+  listProxyPresets,
+  getMobileProxyPrices,
+  getProxyVpnConfig,
+  listProxyTags,
+  checkProxyRequest,
   // AI Sandboxes ("what sandboxes are running, what do templates cost, read a file or the logs")
   listSandboxes,
   getSandbox,
@@ -397,9 +447,9 @@ export const TOOLS: ToolDefinition[] = [
   listRegistryClusters,
 
   // --- WRITE / ACTION TOOLS (Parity Phase B) ---
-  // Services — writes
+  // Services: writes
   setServiceHostname,
-  // Services — writes (lifecycle / spend)
+  // Services: writes (lifecycle / spend)
   deployService,
   destroyService,
   resizeService,
@@ -412,7 +462,7 @@ export const TOOLS: ToolDefinition[] = [
   mountServiceIso,
   unmountServiceIso,
   setServicePassword,
-  // Services — actions + keys
+  // Services: actions + keys
   startService,
   stopService,
   rebootService,
@@ -422,7 +472,7 @@ export const TOOLS: ToolDefinition[] = [
   addServiceSshKeyToLibrary,
   applyServiceSshKeyLibrary,
   setServiceTags,
-  // Managed Kubernetes — writes
+  // Managed Kubernetes: writes
   setClusterScale,
   addClusterPool,
   updateClusterPool,
@@ -431,7 +481,7 @@ export const TOOLS: ToolDefinition[] = [
   enableClusterHa,
   createClusterKubeconfig,
   revokeClusterKubeconfig,
-  // Cloud infra — writes (volumes / networks / reserved-ips)
+  // Cloud infra: writes (volumes / networks / reserved-ips)
   createVolume,
   deleteVolume,
   attachVolume,
@@ -443,7 +493,7 @@ export const TOOLS: ToolDefinition[] = [
   releaseReservedIp,
   attachReservedIp,
   detachReservedIp,
-  // Cloud infra — writes (firewalls / load-balancers)
+  // Cloud infra: writes (firewalls / load-balancers)
   createFirewall,
   deleteFirewall,
   addFirewallRule,
@@ -462,7 +512,7 @@ export const TOOLS: ToolDefinition[] = [
   deleteBucket,
   createObjectStorageKey,
   deleteObjectStorageKey,
-  // Domains — writes (register / transfer / renew / nameservers / contacts / dns / manage)
+  // Domains: writes (register / transfer / renew / nameservers / contacts / dns / manage)
   registerDomain,
   registerDomains,
   transferDomain,
@@ -471,22 +521,22 @@ export const TOOLS: ToolDefinition[] = [
   setDomainContacts,
   setDomainDns,
   manageDomain,
-  // Account — writes (profile / account SSH keys / verify-email / contacts / affiliate link)
+  // Account: writes (profile / account SSH keys / verify-email / contacts / affiliate link)
   updateAccount,
   addAccountSshKey,
   deleteAccountSshKey,
   resendEmailVerification,
   manageAccountContact,
   createAffiliateLink,
-  // Billing — writes (spend alert / voucher redemption — NO money movement)
+  // Billing: writes (spend alert / voucher redemption, NO money movement)
   setBillingAlert,
   deleteBillingAlert,
   redeemVoucher,
-  // Support — writes (open / reply / close a ticket)
+  // Support: writes (open / reply / close a ticket)
   createTicket,
   replyTicket,
   closeTicket,
-  // Proxies — writes (order / renew / auto-renew / cancel / auth / whitelist / replacement / GB proxy-requests / mobile rotation)
+  // Proxies: writes (order / renew / auto-renew / cancel / auth / whitelist / replacement / GB requests / mobile / ISP Global / Residential Global / tags / format)
   orderProxy,
   renewProxy,
   setProxyAutoRenew,
@@ -501,6 +551,16 @@ export const TOOLS: ToolDefinition[] = [
   setProxyAutoRotation,
   rotateProxy,
   setProxyIpSchedule,
+  placeIspGlobalIps,
+  moveIspGlobalIp,
+  moveIspGlobalIps,
+  topUpProxy,
+  setProxyAutoTopUp,
+  createProxyPreset,
+  deleteProxyPreset,
+  setProxyTags,
+  setProxyFormat,
+  regenerateProxyCredentials,
   // AI Sandboxes: writes (create / delete / run code / run a command / write a file; no port exposure)
   createSandbox,
   deleteSandbox,

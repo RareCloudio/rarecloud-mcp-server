@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isIdempotentPostPath, isValidIdempotencyKey, IDEMPOTENT_POST_ROUTES } from './idempotency.js';
 
-test('idempotency: the mirrored covered-route list has the API branch count (49)', () => {
-  assert.equal(IDEMPOTENT_POST_ROUTES.length, 49);
-  assert.equal(new Set(IDEMPOTENT_POST_ROUTES).size, 49);
+test('idempotency: the mirrored covered-route list has the API branch count (54)', () => {
+  assert.equal(IDEMPOTENT_POST_ROUTES.length, 54);
+  assert.equal(new Set(IDEMPOTENT_POST_ROUTES).size, 54);
 });
 
 test('idempotency: covered POST paths match, with real ids in the :param segments', () => {
@@ -17,6 +17,11 @@ test('idempotency: covered POST paths match, with real ids in the :param segment
     '/v1/domains/bulk',
     '/v1/domains/7/renew',
     '/v1/proxies/p1/auth/whitelisted-ips',
+    '/v1/proxies/p1/top-up',
+    '/v1/proxies/p1/presets',
+    '/v1/proxies/p1/ips/place',
+    '/v1/proxies/p1/ips/42/location',
+    '/v1/proxies/p1/ips/location',
     '/v1/object-storage/keys',
     '/v1/services/',
   ]) {
@@ -31,6 +36,9 @@ test('idempotency: exempt or unknown POST paths do not match', () => {
     '/v1/services/abc/billing-cycle/extra',
     '/v1/firewalls/f1/attach',
     '/v1/proxies/p1/auto-renew',
+    '/v1/proxies/p1/format',
+    '/v1/proxies/p1/auth/credentials/regenerate',
+    '/v1/proxies/p1/proxy-requests/r1/check',
     '/v1/account/affiliate/link',
     '/v1/tickets/1/close',
     '/v1/domains/1/manage',

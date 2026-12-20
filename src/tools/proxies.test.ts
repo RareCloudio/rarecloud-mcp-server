@@ -46,7 +46,6 @@ function textOf(result: ToolCallResult): string {
 // --- fixed reads, no input -------------------------------------------------
 // [tool, name, path]
 const fixed: Array<[ToolDefinition, string, string]> = [
-  [listProxies, 'list_proxies', '/v1/proxies'],
   [getProxyCatalog, 'get_proxy_catalog', '/v1/proxies/catalog'],
   [listGbResidentialCountries, 'list_gb_residential_countries', '/v1/proxies/residential/countries'],
   [listGbRotationIntervals, 'list_gb_rotation_intervals', '/v1/proxies/residential/rotation-intervals'],
@@ -63,7 +62,7 @@ for (const [tool, name, path] of fixed) {
     assert.deepEqual(JSON.parse(textOf(result)), [{ id: 'px-1' }]);
   });
 
-  test(`proxies: ${name} — APIError maps to errorResult`, async () => {
+  test(`proxies: ${name} -- APIError maps to errorResult`, async () => {
     const { client } = fakeClient(() => {
       throw new APIError({ code: 'FORBIDDEN', message: 'proxies:read required' });
     });
@@ -72,6 +71,47 @@ for (const [tool, name, path] of fixed) {
     assert.equal(textOf(result), 'Error: [FORBIDDEN] proxies:read required');
   });
 }
+
+// --- list_proxies (optional ?tag= filter, backward-compatible with {}) -----
+
+test('proxies: list_proxies -- GETs /v1/proxies with empty args and encodes optional tag filter', async () => {
+  assert.equal(listProxies.name, 'list_proxies');
+  assert.equal(listProxies.inputSchema.additionalProperties, false);
+  assert.deepEqual(Object.keys(listProxies.inputSchema.properties), ['tag']);
+  assert.equal(listProxies.inputSchema.required, undefined);
+
+  const r1 = fakeClient(() => [{ id: 'px-1' }]);
+  const res1 = await listProxies.handler(r1.client, {});
+  assert.deepEqual(r1.calls, ['/v1/proxies']);
+  assert.deepEqual(JSON.parse(textOf(res1)), [{ id: 'px-1' }]);
+
+  const r2 = fakeClient(() => [{ id: 'px-2', tags: ['App X'] }]);
+  const res2 = await listProxies.handler(r2.client, { tag: 'App X' });
+  assert.deepEqual(r2.calls, ['/v1/proxies?tag=App+X']);
+  assert.deepEqual(JSON.parse(textOf(res2)), [{ id: 'px-2', tags: ['App X'] }]);
+
+  const r3 = fakeClient(() => []);
+  await listProxies.handler(r3.client, { tag: '   ' });
+  assert.deepEqual(r3.calls, ['/v1/proxies']);
+});
+
+test('proxies: list_proxies -- rejects unknown args or over-200-char tag with no request', async () => {
+  for (const bad of [{ extra: 1 }, { tag: 'x'.repeat(201) }, { tag: 123 }]) {
+    const { client, calls } = fakeClient(() => []);
+    const res = await listProxies.handler(client, bad);
+    assert.equal(res.isError, true);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('proxies: list_proxies -- APIError maps to errorResult', async () => {
+  const { client } = fakeClient(() => {
+    throw new APIError({ code: 'FORBIDDEN', message: 'services:read required' });
+  });
+  const result = await listProxies.handler(client, {});
+  assert.equal(result.isError, true);
+  assert.equal(textOf(result), 'Error: [FORBIDDEN] services:read required');
+});
 
 // --- single-id detail read (get_proxy, readOne) ----------------------------
 

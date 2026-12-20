@@ -10,7 +10,7 @@ import { isIdempotentPostPath } from '../idempotency.js';
 
 // Bump this in the same commit that adds/removes tools. A mismatch means the
 // registry changed without the test acknowledging it.
-const EXPECTED_TOOL_COUNT = 231;
+const EXPECTED_TOOL_COUNT = 259;
 
 test('registry: tool count matches the expected total', () => {
   assert.equal(TOOLS.length, EXPECTED_TOOL_COUNT);
@@ -36,6 +36,33 @@ test('registry: every tool has a well-formed object inputSchema', () => {
     assert.ok(t.inputSchema, `missing inputSchema for ${t.name}`);
     assert.equal(t.inputSchema.type, 'object', `inputSchema.type must be "object" for ${t.name}`);
     assert.equal(typeof t.inputSchema.properties, 'object', `inputSchema.properties must be an object for ${t.name}`);
+  }
+});
+
+test('registry: every JSON Schema property (recursively) uses a scalar string type (never an array)', () => {
+  function walk(node: unknown, path: string): void {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+    const obj = node as Record<string, unknown>;
+    if ('type' in obj && obj.type !== undefined) {
+      assert.equal(typeof obj.type, 'string', `${path}.type must be a scalar string, got ${JSON.stringify(obj.type)}`);
+    }
+    if (obj.properties && typeof obj.properties === 'object' && !Array.isArray(obj.properties)) {
+      for (const [k, v] of Object.entries(obj.properties as Record<string, unknown>)) {
+        walk(v, `${path}.properties.${k}`);
+      }
+    }
+    if (obj.items) walk(obj.items, `${path}.items`);
+    if (obj.additionalProperties && typeof obj.additionalProperties === 'object') {
+      walk(obj.additionalProperties, `${path}.additionalProperties`);
+    }
+    for (const combinator of ['anyOf', 'oneOf', 'allOf'] as const) {
+      if (Array.isArray(obj[combinator])) {
+        (obj[combinator] as unknown[]).forEach((entry, i) => walk(entry, `${path}.${combinator}[${i}]`));
+      }
+    }
+  }
+  for (const t of TOOLS) {
+    walk(t.inputSchema, t.name);
   }
 });
 
@@ -170,6 +197,7 @@ test('exclusion guard: the services:write surface is EXACTLY the safe set (IaaS 
     'create_load_balancer',
     'create_network',
     'create_object_storage_key',
+    'create_proxy_preset',
     'create_proxy_request',
     'create_registry_credential',
     'create_registry_kubernetes_manifest',
@@ -184,6 +212,7 @@ test('exclusion guard: the services:write surface is EXACTLY the safe set (IaaS 
     'delete_load_balancer',
     'delete_network',
     'delete_object_storage_key',
+    'delete_proxy_preset',
     'delete_proxy_request',
     'delete_registry_manifest',
     'delete_registry_repository',
@@ -203,8 +232,12 @@ test('exclusion guard: the services:write surface is EXACTLY the safe set (IaaS 
     'enable_registry',
     'link_registry_cluster',
     'mount_service_iso',
+    'move_isp_global_ip',
+    'move_isp_global_ips',
     'order_proxy',
+    'place_isp_global_ips',
     'reboot_service',
+    'regenerate_proxy_credentials',
     'reinstall_service',
     'release_reserved_ip',
     'remove_load_balancer_member',
@@ -229,8 +262,11 @@ test('exclusion guard: the services:write surface is EXACTLY the safe set (IaaS 
     'set_proxy_auth_method',
     'set_proxy_auto_renew',
     'set_proxy_auto_rotation',
+    'set_proxy_auto_top_up',
     'set_proxy_credentials',
+    'set_proxy_format',
     'set_proxy_ip_schedule',
+    'set_proxy_tags',
     'set_registry_tier',
     'set_service_autorenew',
     'set_service_hostname',
@@ -239,6 +275,7 @@ test('exclusion guard: the services:write surface is EXACTLY the safe set (IaaS 
     'set_service_tags',
     'start_service',
     'stop_service',
+    'top_up_proxy',
     'unlink_registry_cluster',
     'unmount_service_iso',
     'update_bucket',
@@ -406,6 +443,7 @@ const GATED_TOOLS: Record<string, Exclude<Kind, 'plain'>> = {
   delete_load_balancer: 'destructive',
   delete_network: 'destructive',
   delete_object_storage_key: 'destructive',
+  delete_proxy_preset: 'destructive',
   delete_proxy_request: 'destructive',
   delete_registry_manifest: 'destructive',
   delete_registry_repository: 'destructive',
@@ -426,8 +464,12 @@ const GATED_TOOLS: Record<string, Exclude<Kind, 'plain'>> = {
   link_registry_cluster: 'sensitive',
   manage_account_contact: 'sensitive',
   manage_domain: 'sensitive',
+  move_isp_global_ip: 'disruptive',
+  move_isp_global_ips: 'disruptive',
   order_proxy: 'spends',
+  place_isp_global_ips: 'disruptive',
   reboot_service: 'disruptive',
+  regenerate_proxy_credentials: 'disruptive',
   register_domain: 'spends',
   register_domains: 'spends',
   reinstall_service: 'destructive',
@@ -456,12 +498,15 @@ const GATED_TOOLS: Record<string, Exclude<Kind, 'plain'>> = {
   set_domain_nameservers: 'disruptive',
   set_proxy_auth_method: 'disruptive',
   set_proxy_auto_rotation: 'disruptive',
+  set_proxy_auto_top_up: 'spends',
   set_proxy_credentials: 'disruptive',
+  set_proxy_format: 'disruptive',
   set_proxy_ip_schedule: 'disruptive',
   set_registry_tier: 'spends',
   set_service_password: 'disruptive',
   set_service_rdns: 'disruptive',
   stop_service: 'disruptive',
+  top_up_proxy: 'spends',
   transfer_domain: 'spends',
   unlink_registry_cluster: 'destructive',
   update_account: 'sensitive',
@@ -483,6 +528,7 @@ const PLAIN_TOOLS = [
   'create_affiliate_link',
   'create_firewall',
   'create_network',
+  'create_proxy_preset',
   'create_proxy_request',
   'create_service_backup',
   'mount_service_iso',
@@ -492,6 +538,7 @@ const PLAIN_TOOLS = [
   'run_sandbox_command',
   'set_billing_alert',
   'set_proxy_auto_renew',
+  'set_proxy_tags',
   'set_service_autorenew',
   'set_service_hostname',
   'set_service_tags',
@@ -519,10 +566,10 @@ function reasonOf(description: string): string {
   return m[1];
 }
 
-test('safety: every tool (all 231) carries annotations; reads are readOnly, writes are not', () => {
+test('safety: every tool (all 259) carries annotations; reads are readOnly, writes are not', () => {
   assert.equal(readTools().length + writeTools().length, TOOLS.length, 'every tool sets readOnlyHint');
-  assert.equal(readTools().length, 115);
-  assert.equal(writeTools().length, 116);
+  assert.equal(readTools().length, 133);
+  assert.equal(writeTools().length, 126);
   for (const t of readTools()) {
     assert.deepEqual(
       t.annotations,
@@ -532,13 +579,13 @@ test('safety: every tool (all 231) carries annotations; reads are readOnly, writ
   }
 });
 
-test('safety: the gated set (89) and the plain set (27) are exactly the pinned ones', () => {
+test('safety: the gated set (97) and the plain set (29) are exactly the pinned ones', () => {
   const gated = writeTools().filter((t) => 'confirm' in t.inputSchema.properties).map((t) => t.name).sort();
   const plain = writeTools().filter((t) => !('confirm' in t.inputSchema.properties)).map((t) => t.name).sort();
   assert.deepEqual(gated, Object.keys(GATED_TOOLS).sort());
   assert.deepEqual(plain, [...PLAIN_TOOLS].sort());
-  assert.equal(gated.length, 89);
-  assert.equal(plain.length, 27);
+  assert.equal(gated.length, 97);
+  assert.equal(plain.length, 29);
 });
 
 test('safety: each write tool carries its kind (Safety tag + destructiveHint + openWorldHint)', () => {
@@ -619,6 +666,7 @@ const GATED_ARGS: Record<string, Record<string, unknown>> = {
   delete_load_balancer: { ...ID },
   delete_network: { ...ID },
   delete_object_storage_key: { ...ID },
+  delete_proxy_preset: { ...ID, presetId: 'preset-1' },
   delete_proxy_request: { ...ID, reqId: 'q-1' },
   delete_registry_manifest: { repo: 'app', digest: `sha256:${'a'.repeat(64)}` },
   delete_registry_repository: { repo: 'app' },
@@ -639,8 +687,12 @@ const GATED_ARGS: Record<string, Record<string, unknown>> = {
   link_registry_cluster: { ...SVC },
   manage_account_contact: { action: 'delete', id: 1 },
   manage_domain: { ...ID, action: 'epp' },
+  move_isp_global_ip: { ...ID, proxyId: 1, locationId: 10 },
+  move_isp_global_ips: { ...ID, moves: [{ proxyId: 1, locationId: 10 }] },
   order_proxy: { kind: 'residential-gb', gb: 1 },
+  place_isp_global_ips: { ...ID, placements: [{ locationId: 10, count: 1 }] },
   reboot_service: { ...SVC },
+  regenerate_proxy_credentials: { ...ID },
   register_domain: { domain: 'example.com' },
   register_domains: { domains: ['example.com', 'example.net'] },
   reinstall_service: { ...SVC, imageId: 'ubuntu-24.04' },
@@ -672,12 +724,15 @@ const GATED_ARGS: Record<string, Record<string, unknown>> = {
   set_domain_nameservers: { ...ID, nameservers: ['ns1.example.com', 'ns2.example.com'] },
   set_proxy_auth_method: { ...ID, method: 'password' },
   set_proxy_auto_rotation: { ...ID, enabled: true, intervalMinutes: 30 },
+  set_proxy_auto_top_up: { ...ID, enabled: true, thresholdGb: 2, packageGb: 10, monthlyMax: 3 },
   set_proxy_credentials: { ...ID, username: 'u', password: 'p' },
+  set_proxy_format: { ...ID, protocol: 'socks' },
   set_proxy_ip_schedule: { ...ID, mode: 'managed' },
   set_registry_tier: { tier: 'starter' },
   set_service_password: { ...SVC, password: 'supersecret1' },
   set_service_rdns: { ...SVC, hostname: 'mail.example.com' },
   stop_service: { ...SVC },
+  top_up_proxy: { ...ID, gb: 10 },
   transfer_domain: { domain: 'example.com', epp: 'code' },
   unlink_registry_cluster: { ...SVC },
   update_account: { city: 'X' },
@@ -729,7 +784,10 @@ const RETURNS_SECRET = [
   'get_proxy_auth',
   'get_proxy_list',
   'get_proxy_request_list',
+  'get_proxy_vpn_config',
+  'get_residential_global_credentials',
   'order_proxy',
+  'regenerate_proxy_credentials',
   'reinstall_service',
 ];
 
@@ -791,6 +849,7 @@ const PLAIN_ARGS: Record<string, Record<string, unknown>> = {
   create_affiliate_link: { destination: 'https://rarecloud.io/' },
   create_firewall: { name: 'web' },
   create_network: { name: 'vpc' },
+  create_proxy_preset: { ...ID, name: 'us-sticky' },
   create_proxy_request: { ...ID, countryId: 1, proxyCount: 1, rotationInterval: 'all' },
   create_service_backup: { ...SVC },
   mount_service_iso: { ...SVC, iso_url: 'https://example.com/a.iso' },
@@ -800,6 +859,7 @@ const PLAIN_ARGS: Record<string, Record<string, unknown>> = {
   run_sandbox_command: { id: 'sbx-1', cmd: 'ls' },
   set_billing_alert: { thresholdCents: 1000 },
   set_proxy_auto_renew: { ...ID, enabled: true },
+  set_proxy_tags: { ...ID, tags: ['scraping'] },
   set_service_autorenew: { ...SVC, enabled: true },
   set_service_hostname: { ...SVC, hostname: 'web-1' },
   set_service_tags: { ...SVC, tags: ['web'] },
@@ -825,6 +885,7 @@ const IDEMPOTENT_TOOLS = [
   'create_load_balancer',
   'create_network',
   'create_object_storage_key',
+  'create_proxy_preset',
   'create_proxy_request',
   'create_registry_credential',
   'create_sandbox',
@@ -838,7 +899,10 @@ const IDEMPOTENT_TOOLS = [
   'enable_registry',
   'link_registry_cluster',
   'manage_account_contact',
+  'move_isp_global_ip',
+  'move_isp_global_ips',
   'order_proxy',
+  'place_isp_global_ips',
   'reboot_service',
   'redeem_voucher',
   'register_domain',
@@ -856,6 +920,7 @@ const IDEMPOTENT_TOOLS = [
   'set_cluster_scale',
   'start_service',
   'stop_service',
+  'top_up_proxy',
   'transfer_domain',
   'upgrade_service',
 ];
