@@ -420,27 +420,27 @@ export const createProxyPreset: ToolDefinition = writeTool({
         description: 'Number of endpoints (1, 10, 25, 50, or 100). Values > 1 require sticky:true.',
       },
       sid: {
-        type: ['string', 'null'],
+        type: 'string',
         pattern: '^[A-Za-z0-9_]{1,32}$',
         description: 'Optional custom session ID (1 to 32 letters, digits, or underscores). Requires sticky:true and quantity:1.',
       },
       country: {
-        type: ['string', 'null'],
+        type: 'string',
         pattern: '^[A-Za-z]{2}$',
         description: 'Optional 2-letter ISO country code from list_residential_global_countries.',
       },
       region: {
-        type: ['string', 'null'],
+        type: 'string',
         pattern: '^[a-z0-9_]{1,64}$',
         description: 'Optional region slug from list_residential_global_regions (requires country and Full Geo plan).',
       },
       city: {
-        type: ['string', 'null'],
+        type: 'string',
         pattern: '^[a-z0-9_]{1,64}$',
         description: 'Optional city slug from list_residential_global_cities (requires country and Full Geo plan).',
       },
       asn: {
-        type: ['integer', 'null'],
+        type: 'integer',
         minimum: 1,
         maximum: MAX_ASN,
         description: 'Optional ASN number from list_residential_global_asns (requires country and Full Geo plan).',

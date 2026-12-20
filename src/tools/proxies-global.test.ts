@@ -255,11 +255,21 @@ test('Residential Global geo tools build exact paths and validate tier + filters
     },
   ]);
 
-  // Invalid tier or country rejected before any HTTP call
+  // Invalid tier, country, or geo slug rejected before any HTTP call
   for (const [tool, bad] of [
     [listResidentialGlobalCountries, { tier: 'invalid' }],
-    [listResidentialGlobalRegions, { tier: 'country', country: 'usa' }],
+    [listResidentialGlobalCountries, { tier: 'non-geo' }],
+    [listResidentialGlobalRegions, { tier: 'non-geo' }],
+    [listResidentialGlobalRegions, { tier: 'country' }],
+    [listResidentialGlobalRegions, { tier: 'full-geo', country: 'usa' }],
+    [listResidentialGlobalCities, { tier: 'country', country: 'us' }],
     [listResidentialGlobalCities, { tier: 'full-geo', region: '' }],
+    [listResidentialGlobalCities, { tier: 'full-geo', region: 'bad slug!' }],
+    [listResidentialGlobalCities, { tier: 'full-geo', region: '../etc' }],
+    [listResidentialGlobalAsns, { tier: 'country', country: 'us' }],
+    [listResidentialGlobalAsns, { tier: 'non-geo' }],
+    [listResidentialGlobalAsns, { tier: 'full-geo', region: 'bad-region' }],
+    [listResidentialGlobalAsns, { tier: 'full-geo', city: 'new york!' }],
     [listResidentialGlobalAsns, { tier: 'full-geo', city: 'x'.repeat(65) }],
   ] as Array<[ToolDefinition, Record<string, unknown>]>) {
     const { client, calls } = fakeClient();
@@ -409,10 +419,14 @@ test('order_proxy: accepts isp-global, residential-global, mobile-4g, mobile-mul
   }
 });
 
-test('order_proxy: rejects retired mobile-vpn, retired Austria location, test24h conflicts, and invalid RG GB sizes', async () => {
+test('order_proxy: rejects retired mobile-vpn, retired Austria location, mobile protocol, test24h conflicts, and invalid RG GB sizes', async () => {
   const badPayloads: Array<Record<string, unknown>> = [
     { kind: 'mobile-vpn', quantity: 1, location: 'us' },
     { kind: 'mobile-4g', quantity: 1, location: 'at' },
+    { kind: 'mobile-4g', quantity: 1, protocol: 'openvpn' },
+    { kind: 'mobile-4g', quantity: 1, protocol: 'wireguard' },
+    { kind: 'mobile-multisim', quantity: 1, protocol: 'openvpn' },
+    { kind: 'mobile-multisim', quantity: 1, protocol: 'wireguard' },
     { kind: 'mobile-4g', quantity: 1, term: 'test24h', months: 1 },
     { kind: 'mobile-4g', quantity: 2, term: 'test24h' },
     { kind: 'mobile-4g', quantity: 11 },
@@ -729,7 +743,7 @@ test('regenerate_proxy_credentials: non-idempotent disruptive POST with SECURITY
 // ===========================================================================
 
 test('whitelabel: no proxy tool description or schema leaks upstream vendor names', () => {
-  const VENDOR_RE = /\b(shifter|aceproxies|ace_code|trumpproxies|packetstream)\b/i;
+  const VENDOR_RE = /\b(shifter|ace|aceproxies|ace_code|trump|trumpproxies|packetstream)\b/i;
   for (const t of TOOLS) {
     assert.doesNotMatch(t.description, VENDOR_RE, `${t.name} description leaked vendor name`);
     assert.doesNotMatch(JSON.stringify(t.inputSchema), VENDOR_RE, `${t.name} schema leaked vendor name`);

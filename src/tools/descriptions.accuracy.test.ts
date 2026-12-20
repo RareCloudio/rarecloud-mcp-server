@@ -59,6 +59,9 @@ const MUST_SAY: Array<[string, RegExp]> = [
   ['order_proxy', /test24h/],
   ['renew_proxy', /months/],
   ['renew_proxy', /test24h/],
+  ['renew_proxy', /1 period \(1 month\) at a time with no multi-period bulk discount/],
+  ['list_proxy_ips', /proxyId.*username.*country.*region.*city.*isp.*asn.*changesLeft/],
+  ['get_isp_global_catalog', /planSizes.*cycle.*maxChangesPerIp.*endpoint.*availability/],
   ['top_up_proxy', /Idempotency-Key/],
   ['top_up_proxy', /get_residential_global_catalog/],
   ['upgrade_service', /change_billing_cycle/],
@@ -147,6 +150,7 @@ const MUST_NOT_SAY: Array<[string, RegExp]> = [
   ['get_provisioning_state', /Virtualizor|WHMCS/],
   ['list_services', /Virtualizor|WHMCS/],
   ['order_proxy', /Mobile lines cannot be ordered/],
+  ['get_isp_global_catalog', /bulk period discounts/],
 ];
 
 test('descriptions: say what the API does', () => {

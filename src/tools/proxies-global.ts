@@ -13,7 +13,9 @@ import { type ToolDefinition, jsonResult, textResult, errorResult } from './type
 import { readList, readTool, defineReadTool, encodeSegment, formatZodError } from './factories.js';
 
 const COUNTRY_RE = /^[A-Za-z]{2}$/;
-const RG_TIERS = ['non-geo', 'country', 'full-geo'] as const;
+const RG_GEO_SLUG_RE = /^[A-Za-z0-9_]{1,64}$/;
+const RG_COUNTRY_TIERS = ['country', 'full-geo'] as const;
+const RG_FULL_GEO_TIERS = ['full-geo'] as const;
 
 const ispGlobalLocationQueryFields = {
   country: z.string().regex(COUNTRY_RE, 'country must be a 2-letter ISO country code').optional(),
@@ -74,9 +76,9 @@ function buildIspGlobalLocationQueryString(args: {
 export const getIspGlobalCatalog = readList(
   'get_isp_global_catalog',
   '/v1/proxies/isp-global/catalog',
-  'Get the ISP Proxies Global catalog: monthly IP-count tiers (1 to 200 IPs), EUR and USD prices, bulk period ' +
-    'discounts (3, 6, and 12 periods), and current order availability. Use before ordering an isp-global plan with ' +
-    'order_proxy. No input.',
+  'Get the ISP Proxies Global catalog: tiers (monthly IP-count tiers with EUR and USD prices), planSizes, ' +
+    'cycle, maxChangesPerIp, shared gateway endpoint, and current order availability. Use before ordering an ' +
+    'isp-global plan with order_proxy. No input.',
 );
 
 export const listIspGlobalCountries = readList(
@@ -158,9 +160,9 @@ export const listProxyIps = readTool({
   name: 'list_proxy_ips',
   description:
     'List the per-IP records of an ISP Proxies Global plan: proxyId (needed by move_isp_global_ip and ' +
-    'move_isp_global_ips), host, port, location, changesLeft (remaining location changes for that IP), and ' +
-    'username. Never returns passwords (use get_proxy_list to read passwords). ISP Proxies Global only. ' +
-    'The id comes from list_proxies.',
+    'move_isp_global_ips), username, country, region, city, isp, asn, and changesLeft (remaining location changes ' +
+    'for that IP). Does not return host, port, or passwords: use get_proxy (endpoint) or get_proxy_list for ' +
+    'host, port, and passwords. ISP Proxies Global only. The id comes from list_proxies.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -229,11 +231,17 @@ export const getResidentialGlobalCatalog = readList(
     'top_up_proxy. No input.',
 );
 
-const rgTierSchema = z.enum(RG_TIERS);
-const rgTierProp = {
+const rgCountryTierSchema = z.enum(RG_COUNTRY_TIERS);
+const rgFullGeoTierSchema = z.enum(RG_FULL_GEO_TIERS);
+const rgCountryTierProp = {
   type: 'string',
-  enum: [...RG_TIERS],
-  description: 'Residential Proxies Global tier ("non-geo", "country", or "full-geo") from get_residential_global_catalog.',
+  enum: [...RG_COUNTRY_TIERS],
+  description: 'Residential Proxies Global tier that supports country targeting ("country" or "full-geo"; non-geo has no geo targeting).',
+};
+const rgFullGeoTierProp = {
+  type: 'string',
+  enum: [...RG_FULL_GEO_TIERS],
+  description: 'Residential Proxies Global tier ("full-geo" only; non-geo and country plans do not support region, city, or ASN targeting).',
 };
 const rgCountryProp = {
   type: 'string',
@@ -244,26 +252,30 @@ const rgRegionProp = {
   type: 'string',
   minLength: 1,
   maxLength: 64,
-  description: 'Optional region slug from list_residential_global_regions.',
+  pattern: '^[A-Za-z0-9_]{1,64}$',
+  description: 'Optional region slug (1 to 64 letters, digits, or underscores) from list_residential_global_regions.',
 };
 const rgCityProp = {
   type: 'string',
   minLength: 1,
   maxLength: 64,
-  description: 'Optional city slug from list_residential_global_cities (narrows ASNs only when the account holds an active Full Geo plan).',
+  pattern: '^[A-Za-z0-9_]{1,64}$',
+  description:
+    'Optional city slug (1 to 64 letters, digits, or underscores) from list_residential_global_cities (narrows ASNs only when the account holds an active Full Geo plan).',
 };
 
-const listRgCountriesInput = z.object({ tier: rgTierSchema }).strict();
+const listRgCountriesInput = z.object({ tier: rgCountryTierSchema }).strict();
 
 export const listResidentialGlobalCountries: ToolDefinition = defineReadTool({
   name: 'list_residential_global_countries',
   description:
-    'List selectable countries for Residential Proxies Global targeting on a given tier (non-geo, country, or ' +
-    'full-geo). Use to find valid 2-letter country codes for list_residential_global_regions, ' +
-    'list_residential_global_cities, list_residential_global_asns, or create_proxy_preset.',
+    'List selectable countries for Residential Proxies Global targeting on a geo-capable tier ("country" or ' +
+    '"full-geo"; "non-geo" has no geo targeting). Use to find valid 2-letter country codes for ' +
+    'list_residential_global_regions, list_residential_global_cities, list_residential_global_asns, or ' +
+    'create_proxy_preset.',
   inputSchema: {
     type: 'object',
-    properties: { tier: rgTierProp },
+    properties: { tier: rgCountryTierProp },
     required: ['tier'],
     additionalProperties: false,
   },
@@ -283,7 +295,7 @@ export const listResidentialGlobalCountries: ToolDefinition = defineReadTool({
 
 const listRgRegionsInput = z
   .object({
-    tier: rgTierSchema,
+    tier: rgFullGeoTierSchema,
     country: z.string().regex(COUNTRY_RE, 'country must be a 2-letter ISO country code').optional(),
   })
   .strict();
@@ -291,13 +303,13 @@ const listRgRegionsInput = z
 export const listResidentialGlobalRegions: ToolDefinition = defineReadTool({
   name: 'list_residential_global_regions',
   description:
-    'List selectable regions/states for Residential Proxies Global targeting on a given tier, optionally ' +
-    'narrowed by a 2-letter ISO country code from list_residential_global_countries. Use to pick region slugs ' +
-    'for list_residential_global_cities, list_residential_global_asns, or create_proxy_preset.',
+    'List selectable regions/states for Residential Proxies Global Full Geo targeting (tier "full-geo" only), ' +
+    'optionally narrowed by a 2-letter ISO country code from list_residential_global_countries. Use to pick ' +
+    'region slugs for list_residential_global_cities, list_residential_global_asns, or create_proxy_preset.',
   inputSchema: {
     type: 'object',
     properties: {
-      tier: rgTierProp,
+      tier: rgFullGeoTierProp,
       country: rgCountryProp,
     },
     required: ['tier'],
@@ -320,22 +332,23 @@ export const listResidentialGlobalRegions: ToolDefinition = defineReadTool({
 
 const listRgCitiesInput = z
   .object({
-    tier: rgTierSchema,
+    tier: rgFullGeoTierSchema,
     country: z.string().regex(COUNTRY_RE, 'country must be a 2-letter ISO country code').optional(),
-    region: z.string().min(1).max(64).optional(),
+    region: z.string().regex(RG_GEO_SLUG_RE, 'region must be 1 to 64 letters, digits, or underscores').optional(),
   })
   .strict();
 
 export const listResidentialGlobalCities: ToolDefinition = defineReadTool({
   name: 'list_residential_global_cities',
   description:
-    'List selectable cities for Residential Proxies Global targeting on a given tier, optionally narrowed by ' +
-    'country (from list_residential_global_countries) and region (from list_residential_global_regions). Use ' +
-    'to pick city slugs for list_residential_global_asns or create_proxy_preset.',
+    'List selectable cities for Residential Proxies Global Full Geo targeting (tier "full-geo" only), ' +
+    'optionally narrowed by country (from list_residential_global_countries) and region (from ' +
+    'list_residential_global_regions). Use to pick city slugs for list_residential_global_asns or ' +
+    'create_proxy_preset.',
   inputSchema: {
     type: 'object',
     properties: {
-      tier: rgTierProp,
+      tier: rgFullGeoTierProp,
       country: rgCountryProp,
       region: rgRegionProp,
     },
@@ -360,23 +373,24 @@ export const listResidentialGlobalCities: ToolDefinition = defineReadTool({
 
 const listRgAsnsInput = z
   .object({
-    tier: rgTierSchema,
+    tier: rgFullGeoTierSchema,
     country: z.string().regex(COUNTRY_RE, 'country must be a 2-letter ISO country code').optional(),
-    region: z.string().min(1).max(64).optional(),
-    city: z.string().min(1).max(64).optional(),
+    region: z.string().regex(RG_GEO_SLUG_RE, 'region must be 1 to 64 letters, digits, or underscores').optional(),
+    city: z.string().regex(RG_GEO_SLUG_RE, 'city must be 1 to 64 letters, digits, or underscores').optional(),
   })
   .strict();
 
 export const listResidentialGlobalAsns: ToolDefinition = defineReadTool({
   name: 'list_residential_global_asns',
   description:
-    'List selectable ASNs (ISPs) for Residential Proxies Global targeting on a given tier, optionally narrowed ' +
-    'by country, region, and city. Note: city narrowing applies only when the account holds an active Full Geo ' +
-    'plan; otherwise the API falls back to a broader scope. Use to pick ASN integers for create_proxy_preset.',
+    'List selectable ASNs (ISPs) for Residential Proxies Global Full Geo targeting (tier "full-geo" only), ' +
+    'optionally narrowed by country, region, and city. Note: city narrowing applies only when the account holds ' +
+    'an active Full Geo plan; otherwise the API falls back to a broader scope. Use to pick ASN integers for ' +
+    'create_proxy_preset.',
   inputSchema: {
     type: 'object',
     properties: {
-      tier: rgTierProp,
+      tier: rgFullGeoTierProp,
       country: rgCountryProp,
       region: rgRegionProp,
       city: rgCityProp,

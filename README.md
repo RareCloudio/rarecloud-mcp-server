@@ -143,17 +143,17 @@ Exposes **259 tools** wrapping the RareCloud REST API: **133 read tools** (inspe
 | | `list_proxy_replacement_locations` | Locations a replacement IP can be placed in (legacy US ISP only) |
 | | `get_proxy_bandwidth` | Bandwidth usage of a metered proxy plan (`residential-global` or legacy `residential-gb`): total, used, available; `state: exhausted` when used up |
 | | `check_proxy` | Live check of every proxy of a service: up/down, exit IP, ISP, geo, latency (ISP Global, legacy US ISP, legacy GB, mobile; not `residential-global`) |
-| | `get_isp_global_catalog` | ISP Proxies Global catalog: monthly IP-count tiers (1 to 200 IPs), EUR + USD prices, bulk period discounts, availability |
+| | `get_isp_global_catalog` | ISP Proxies Global catalog: `tiers`, `planSizes`, `cycle`, `maxChangesPerIp`, `endpoint`, and `availability` |
 | | `list_isp_global_countries` | Countries available for ISP Proxies Global location filtering, with counts |
 | | `list_isp_global_locations` | Search orderable ISP Proxies Global locations (`country`, `region`, `city`, `q`, `page`) |
 | | `list_proxy_locations` | Search target locations for an existing ISP Proxies Global plan (`country`, `region`, `city`, `q`, `page`) |
-| | `list_proxy_ips` | Per-IP list of an ISP Proxies Global plan: `proxyId`, host, port, location, `changesLeft`, username (no password) |
+| | `list_proxy_ips` | Per-IP list of an ISP Proxies Global plan: `proxyId`, `username`, `country`, `region`, `city`, `isp`, `asn`, `changesLeft` (use `get_proxy` or `get_proxy_list` for host/port/passwords) |
 | | `get_proxy_usage` | Traffic totals (bandwidth up/down, requests) for an ISP Proxies Global plan over 7, 30, or 90 days |
 | | `get_residential_global_catalog` | Residential Proxies Global catalog: tiers (`non-geo`, `country`, `full-geo`), targeting capabilities, GB packages (1 to 1000 GB), EUR + USD pricing, availability |
-| | `list_residential_global_countries` | Selectable countries for Residential Proxies Global targeting on a tier |
-| | `list_residential_global_regions` | Selectable regions/states for Residential Proxies Global targeting on a tier (optional `country`) |
-| | `list_residential_global_cities` | Selectable cities for Residential Proxies Global targeting on a tier (optional `country`, `region`) |
-| | `list_residential_global_asns` | Selectable ASNs (ISPs) for Residential Proxies Global targeting on a tier (optional `country`, `region`, `city`) |
+| | `list_residential_global_countries` | Selectable countries for Residential Proxies Global (`country` or `full-geo` tier) |
+| | `list_residential_global_regions` | Selectable regions/states for Residential Proxies Global (`full-geo` tier only; optional `country`) |
+| | `list_residential_global_cities` | Selectable cities for Residential Proxies Global (`full-geo` tier only; optional `country`, `region`) |
+| | `list_residential_global_asns` | Selectable ASNs (ISPs) for Residential Proxies Global (`full-geo` tier only; optional `country`, `region`, `city`) |
 | | `get_residential_global_credentials` | Gateway endpoint, regional endpoints, protocols, and username/password for a Residential Proxies Global plan, **live secret** |
 | | `get_proxy_auto_top_up` | Automatic Add GB top-up settings on a Residential Proxies Global plan (`enabled`, `thresholdGb`, `packageGb`, `monthlyMax`, `usedThisPeriod`) |
 | | `list_proxy_presets` | Saved endpoint builder presets on a Residential Proxies Global plan |
@@ -277,7 +277,7 @@ The **Safety** column is each tool's kind (see [Safety model](#safety-model)). *
 | | `reply_ticket` | **sensitive** | Post a reply to an existing support ticket |
 | | `close_ticket` | plain | Close a support ticket |
 | Proxies | `order_proxy` | **spends** | Order a new proxy plan across all 5 families: `isp-global`, `residential-global`, `mobile-4g` / `mobile-multisim` (incl. 1-day `test24h` trial), legacy `residential-isp`, or legacy `residential-gb` (returns a **live secret** on ISP orders) |
-| | `renew_proxy` | **spends** | Renew a proxy service (`periods` 1/3/6/12 for ISP/GB/Global, or `months` 1/2/3/6/12 for mobile renewals and upgrading a 1-day `test24h` line) |
+| | `renew_proxy` | **spends** | Renew a proxy service (`periods` 1/3/6/12 with bulk discounts for `residential-isp`, `isp-global`, and `residential-gb`; 1 period/month with no bulk discount for `residential-global`; `months` 1/2/3/6/12 for mobile renewals and upgrading a 1-day `test24h` line) |
 | | `set_proxy_auto_renew` | plain | Turn auto-renew on/off for ISP, `isp-global`, `residential-global`, or mobile services |
 | | `cancel_proxy` | **destructive** | Cancel a proxy service (any kind) |
 | | `set_proxy_tags` | plain | Replace the tags on any proxy service (`[]` clears them) |

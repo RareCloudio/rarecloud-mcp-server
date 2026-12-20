@@ -148,7 +148,6 @@ const orderProxyInput = z.union([
       term: z.literal('test24h').optional(),
       carrier: z.enum(['att', 'tmobile']).optional(),
       platform: z.enum(MOBILE_PLATFORMS).optional(),
-      protocol: z.enum(['openvpn', 'wireguard']).optional(),
     })
     .strict()
     .superRefine((val, ctx) => {
@@ -180,7 +179,7 @@ export const orderProxy: ToolDefinition = writeTool({
     `2) Residential Proxies Global: {kind:"residential-global", tier, gb, autoRenew?, tags?} (quote with ` +
     `get_residential_global_catalog). ` +
     `3) Mobile 4G / Multi-SIM: {kind:"mobile-4g"|"mobile-multisim", quantity, location?, months?|term:"test24h", ` +
-    `carrier?, platform?, protocol?} (quote with get_mobile_proxy_prices; mobile-vpn and Austria "at" are retired ` +
+    `carrier?, platform?} (quote with get_mobile_proxy_prices; mobile-vpn and Austria "at" are retired ` +
     `for new orders; term:"test24h" is a 1-day test for a single line only and cannot be combined with months). ` +
     `4) Legacy US Residential ISP (default when kind is omitted): {kind?:"residential-isp", ips, cycle, locationId, ` +
     `protocol, authType, replacements?} (quote with get_proxy_catalog). ` +
@@ -282,8 +281,8 @@ export const orderProxy: ToolDefinition = writeTool({
       locationId: { type: 'string', minLength: 1, description: 'Legacy US ISP: location id from get_proxy_catalog.' },
       protocol: {
         type: 'string',
-        enum: ['http', 'socks', 'openvpn', 'wireguard'],
-        description: 'Legacy US ISP: "http" or "socks" (required). Mobile: optional "openvpn" or "wireguard".',
+        enum: ['http', 'socks'],
+        description: 'Legacy US ISP: protocol ("http" or "socks").',
       },
       authType: { type: 'string', enum: ['password', 'combined'], description: 'Legacy US ISP: auth type.' },
       replacements: {
@@ -327,12 +326,14 @@ export const renewProxy: ToolDefinition = writeTool({
   name: 'renew_proxy',
   description:
     `Renew a proxy service for another billing term. Requires scope services:write (${SCOPE_NOTE}). ISP and ` +
-    `GB plans (including isp-global and residential-global): periods (1, 3, 6, or 12; default 1) selects how ` +
+    `GB plans (residential-isp, isp-global, and residential-gb): periods (1, 3, 6, or 12; default 1) selects how ` +
     `many terms to prolong in one call; bulk periods carry a discount (3 -> 5%, 6 -> 10%, 12 -> 20%); see ` +
-    `get_isp_global_catalog, get_residential_global_catalog, or get_proxy_catalog for prices. Mobile lines: ` +
-    `months (1, 2, 3, 6, or 12; default 1) prolongs a mobile line or upgrades a 1-day test24h mobile line to a ` +
-    `full term (see get_mobile_proxy_prices). Do not pass both periods and months. A GB plan closed because its ` +
-    `bandwidth is used up cannot be renewed (409 CONFLICT): order a new GB plan. id comes from list_proxies.`,
+    `get_isp_global_catalog or get_proxy_catalog for prices. Residential Proxies Global (residential-global) ` +
+    `renews 1 period (1 month) at a time with no multi-period bulk discount (see get_residential_global_catalog). ` +
+    `Mobile lines: months (1, 2, 3, 6, or 12; default 1) prolongs a mobile line or upgrades a 1-day test24h ` +
+    `mobile line to a full term (see get_mobile_proxy_prices). Do not pass both periods and months. A GB plan ` +
+    `closed because its bandwidth is used up cannot be renewed (409 CONFLICT): order a new GB plan. id comes ` +
+    `from list_proxies.`,
   method: 'POST',
   idempotent: true,
   safety: {
@@ -349,7 +350,7 @@ export const renewProxy: ToolDefinition = writeTool({
         enum: [1, 3, 6, 12],
         default: 1,
         description:
-          'ISP / ISP Global / Residential Global / GB: how many billing periods to extend (bulk discounts: 3 -> 5%, 6 -> 10%, 12 -> 20%). Do not combine with months.',
+          'residential-isp, isp-global, and residential-gb: how many billing periods to extend (bulk discounts: 3 -> 5%, 6 -> 10%, 12 -> 20%). residential-global renews 1 period (1 month) at a time with no multi-period discount. Do not combine with months.',
       },
       months: {
         type: 'integer',

@@ -39,6 +39,33 @@ test('registry: every tool has a well-formed object inputSchema', () => {
   }
 });
 
+test('registry: every JSON Schema property (recursively) uses a scalar string type (never an array)', () => {
+  function walk(node: unknown, path: string): void {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+    const obj = node as Record<string, unknown>;
+    if ('type' in obj && obj.type !== undefined) {
+      assert.equal(typeof obj.type, 'string', `${path}.type must be a scalar string, got ${JSON.stringify(obj.type)}`);
+    }
+    if (obj.properties && typeof obj.properties === 'object' && !Array.isArray(obj.properties)) {
+      for (const [k, v] of Object.entries(obj.properties as Record<string, unknown>)) {
+        walk(v, `${path}.properties.${k}`);
+      }
+    }
+    if (obj.items) walk(obj.items, `${path}.items`);
+    if (obj.additionalProperties && typeof obj.additionalProperties === 'object') {
+      walk(obj.additionalProperties, `${path}.additionalProperties`);
+    }
+    for (const combinator of ['anyOf', 'oneOf', 'allOf'] as const) {
+      if (Array.isArray(obj[combinator])) {
+        (obj[combinator] as unknown[]).forEach((entry, i) => walk(entry, `${path}.${combinator}[${i}]`));
+      }
+    }
+  }
+  for (const t of TOOLS) {
+    walk(t.inputSchema, t.name);
+  }
+});
+
 test('registry: findTool resolves a known tool and misses an unknown one', () => {
   assert.equal(findTool('list_services')?.name, 'list_services');
   assert.equal(findTool('definitely_not_a_tool'), undefined);

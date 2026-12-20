@@ -272,7 +272,7 @@ test('order_proxy: JSON inputSchema documents all 5 families with enums', () => 
     'residential-gb',
   ]);
   assert.deepEqual(props.cycle.enum, ['day', 'week', 'month']);
-  assert.deepEqual(props.protocol.enum, ['http', 'socks', 'openvpn', 'wireguard']);
+  assert.deepEqual(props.protocol.enum, ['http', 'socks']);
   assert.deepEqual(props.authType.enum, ['password', 'combined']);
   assert.deepEqual(props.tier.enum, ['non-geo', 'country', 'full-geo']);
   assert.deepEqual(props.location.enum, ['us', 'de']);
