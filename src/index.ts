@@ -35,6 +35,7 @@ import { TOOLS } from './tools/index.js';
 import { SERVER_VERSION } from './version.js';
 import { createServer, SERVER_NAME } from './server.js';
 import { attachToolHandlers } from './handlers.js';
+import { stdioSecretDelivery } from './secretDelivery.js';
 
 async function main(): Promise<void> {
   // Validate config early so the user sees a clear error instead of
@@ -48,7 +49,9 @@ async function main(): Promise<void> {
 
   const server = createServer();
 
-  attachToolHandlers(server, clientFromEnv);
+  // Credentials go to private files on this machine, never into the chat.
+  const secretDelivery = stdioSecretDelivery();
+  attachToolHandlers(server, () => clientFromEnv(secretDelivery));
 
   const transport = new StdioServerTransport();
   await server.connect(transport);

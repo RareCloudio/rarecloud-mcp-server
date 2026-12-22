@@ -7,6 +7,7 @@ import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 
 import { RareCloudClient, type RareCloudClientConfig } from './client.js';
 import { attachToolHandlers } from './handlers.js';
+import type { SecretDelivery } from './secretDelivery.js';
 import { TOOLS, findTool } from './tools/index.js';
 import { SERVER_VERSION } from './version.js';
 import { createServer, SERVER_INSTRUCTIONS, SERVER_NAME } from './server.js';
@@ -21,6 +22,13 @@ export interface CreateServerOptions {
   fetch?: RareCloudClientConfig['fetch'];
   /** Defaults to SERVER_INSTRUCTIONS. */
   instructions?: string;
+  /**
+   * What happens to a credential in an API answer:
+   * - `inline` (default): it stays in the tool result;
+   * - `link`: the API is asked for a console link, and the result carries that;
+   * - `file`: it is saved under ~/.rarecloud/secrets on this machine, and the result carries the path.
+   */
+  secretDelivery?: SecretDelivery;
 }
 
 export function createRareCloudMcpServer(opts: CreateServerOptions): Server {
@@ -30,9 +38,11 @@ export function createRareCloudMcpServer(opts: CreateServerOptions): Server {
     token: opts.token,
     userAgent: opts.userAgent,
     fetch: opts.fetch,
+    secretDelivery: opts.secretDelivery,
   });
   attachToolHandlers(server, () => client);
   return server;
 }
 
 export { TOOLS, findTool, SERVER_NAME, SERVER_VERSION, SERVER_INSTRUCTIONS };
+export type { SecretDelivery };

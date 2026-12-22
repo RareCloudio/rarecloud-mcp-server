@@ -8,6 +8,15 @@
 
 import { randomUUID } from 'node:crypto';
 import { SERVER_VERSION } from './version.js';
+import { prepareSecretDir } from './secretFiles.js';
+import {
+  deliverSecrets,
+  hasSecretDelivery,
+  secretDeliveryOption,
+  type SecretDelivery,
+  type SecretRequest,
+  type WithSecretDelivery,
+} from './secretDelivery.js';
 import {
   isIdempotentPostPath,
   type ReplayInfo,
@@ -28,6 +37,8 @@ export interface RareCloudClientConfig {
    * It is called without a `this` binding.
    */
   fetch?: (input: string | URL | Request, init?: RequestInit) => Response | Promise<Response>;
+  /** How credentials in an answer are delivered (secretDelivery.ts). Default: `inline`. */
+  secretDelivery?: SecretDelivery;
 }
 
 export interface APIErrorPayload {
@@ -121,6 +132,8 @@ export interface PostOptions {
    * Ignored on the idempotent path.
    */
   headers?: Record<string, string>;
+  /** The credentials this answer may hold. They travel with the request: one client serves many calls at once. */
+  secret?: SecretRequest;
 }
 
 interface Envelope<T> {
@@ -146,16 +159,27 @@ interface DoResult<T> {
 const DEFAULT_IN_PROGRESS_WAIT_SECONDS = 5;
 const GATEWAY_STATUSES = new Set([502, 503, 504]);
 
+/** The extension of the file name in a Content-Disposition header, if it has a plain one. */
+function extensionIn(disposition: string | null): string | undefined {
+  const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(disposition ?? '')?.[1];
+  return /\.([A-Za-z0-9]{1,10})$/.exec(name?.trim() ?? '')?.[1];
+}
+
 export class RareCloudClient {
-  constructor(private readonly config: RareCloudClientConfig) {}
+  private readonly delivery: SecretDelivery;
+
+  constructor(private readonly config: RareCloudClientConfig) {
+    this.delivery = secretDeliveryOption(config.secretDelivery);
+  }
 
   async get<T = unknown>(
     path: string,
     query?: Record<string, string | number | undefined>,
     meta?: ResponseMeta,
+    secret?: SecretRequest,
   ): Promise<T> {
     const url = this.url(path, query);
-    const r = await this.do<T>('GET', url);
+    const r = await this.do<T>('GET', url, undefined, {}, secret);
     if (meta && r.partialResults.length > 0) meta.partialResults = r.partialResults;
     return r.data;
   }
@@ -166,6 +190,32 @@ export class RareCloudClient {
    * same APIError (code, message, status) as every other call.
    */
   async getText(path: string, query?: Record<string, string | number | undefined>): Promise<string> {
+    return (await this.fetchText(path, query)).text;
+  }
+
+  /**
+   * GET for a plain-text endpoint whose body IS a credential (the VPN config).
+   * Inline: the text, verbatim. Otherwise, and whenever the API answers with links
+   * instead of the text, `data` with `secretDelivery` and no value.
+   */
+  async getSecretText(path: string, secret: SecretRequest): Promise<{ text: string } | { data: WithSecretDelivery }> {
+    const { text, disposition } = await this.fetchText(path, undefined, secret);
+    try {
+      const env = JSON.parse(text) as Envelope<unknown> | null;
+      if (env?.ok === true && hasSecretDelivery(env.data)) return { data: env.data };
+    } catch {
+      /* the text itself */
+    }
+    if (this.delivery === 'inline' || text === '') return { text };
+    const data = await deliverSecrets(this.delivery, text, { ...secret, ext: extensionIn(disposition) });
+    return { data: data as WithSecretDelivery };
+  }
+
+  private async fetchText(
+    path: string,
+    query?: Record<string, string | number | undefined>,
+    secret?: SecretRequest,
+  ): Promise<{ text: string; disposition: string | null }> {
     const url = this.url(path, query);
     let resp: Response;
     let text: string;
@@ -175,7 +225,9 @@ export class RareCloudClient {
     } catch (e) {
       throw new APIError({ code: 'NETWORK_ERROR', message: (e as Error).message }, { transport: true });
     }
-    if (resp.status >= 200 && resp.status < 300) return text;
+    if (resp.status >= 200 && resp.status < 300) {
+      return { text, disposition: resp.headers?.get?.('Content-Disposition') ?? null };
+    }
     let env: Envelope<unknown> | null = null;
     try {
       env = JSON.parse(text) as Envelope<unknown>;
@@ -190,42 +242,84 @@ export class RareCloudClient {
       });
     }
     throw new APIError(
-      { code: 'INVALID_RESPONSE', message: `Non-JSON response (HTTP ${resp.status}): ${text.slice(0, 200)}` },
+      { code: 'INVALID_RESPONSE', message: this.unreadable('GET', resp.status, text, secret) },
       { status: resp.status, transport: GATEWAY_STATUSES.has(resp.status) },
     );
   }
 
   async post<T = unknown>(path: string, body?: unknown, opts: PostOptions = {}): Promise<T> {
     if (opts.idempotent && isIdempotentPostPath(path)) {
-      return this.postIdempotent<T>(path, body, opts.idempotent);
+      return this.postIdempotent<T>(path, body, opts.idempotent, opts.secret);
     }
-    return (await this.do<T>('POST', this.url(path), body, opts.headers)).data;
+    return this.change<T>('POST', path, body, opts.headers, opts.secret);
   }
 
-  async put<T = unknown>(path: string, body?: unknown): Promise<T> {
-    return (await this.do<T>('PUT', this.url(path), body)).data;
+  async put<T = unknown>(path: string, body?: unknown, secret?: SecretRequest): Promise<T> {
+    return this.change<T>('PUT', path, body, undefined, secret);
   }
 
-  async patch<T = unknown>(path: string, body?: unknown): Promise<T> {
-    return (await this.do<T>('PATCH', this.url(path), body)).data;
+  async patch<T = unknown>(path: string, body?: unknown, secret?: SecretRequest): Promise<T> {
+    return this.change<T>('PATCH', path, body, undefined, secret);
   }
 
-  async delete<T = unknown>(path: string): Promise<T> {
-    return (await this.do<T>('DELETE', this.url(path))).data;
+  async delete<T = unknown>(path: string, secret?: SecretRequest): Promise<T> {
+    return this.change<T>('DELETE', path, undefined, undefined, secret);
+  }
+
+  private async change<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+    secret?: SecretRequest,
+  ): Promise<T> {
+    await this.checkSecretDir(secret);
+    return (await this.do<T>(method, this.url(path), body, headers, secret)).data;
+  }
+
+  /**
+   * Before a request that creates a credential to be saved: a directory that
+   * cannot hold it stops the call while nothing exists yet.
+   */
+  private async checkSecretDir(secret: SecretRequest | undefined): Promise<void> {
+    if (secret === undefined || this.delivery !== 'file') return;
+    try {
+      await prepareSecretDir();
+    } catch (e) {
+      throw new Error(
+        `Nothing was sent: this tool saves a credential to a file, and its directory cannot be used ` +
+          `(${(e as Error).message}). Tell the user; run the tool again once it is fixed.`,
+      );
+    }
+  }
+
+  /** The message for a body that is not the API's envelope; it is quoted only when it cannot be a credential. */
+  private unreadable(method: string, status: number, text: string, secret: SecretRequest | undefined): string {
+    if (secret === undefined || this.delivery === 'inline') {
+      return `Non-JSON response (HTTP ${status}): ${text.slice(0, 200)}`;
+    }
+    const ran = method === 'GET' ? '' : ' The request may have gone through: check before you repeat it.';
+    return `Non-JSON response (HTTP ${status}), not shown because it may hold a credential.${ran}`;
   }
 
   // One logical operation = one key. A generated key earns one transport retry
   // (the agent cannot retry with a key it never saw); an agent-supplied key gets
   // none (the agent retries with it). IDEMPOTENCY_IN_PROGRESS is waited out a
   // bounded number of times either way. Every other error is final.
-  private async postIdempotent<T>(path: string, body: unknown, opts: IdempotentPostOptions): Promise<T> {
+  private async postIdempotent<T>(
+    path: string,
+    body: unknown,
+    opts: IdempotentPostOptions,
+    secret?: SecretRequest,
+  ): Promise<T> {
+    await this.checkSecretDir(secret);
     const key = opts.key ?? randomUUID();
     let transportRetries = opts.key === undefined ? GENERATED_KEY_TRANSPORT_RETRIES : 0;
     let inProgressRetries = IN_PROGRESS_MAX_RETRIES;
     const url = this.url(path);
     for (;;) {
       try {
-        const r = await this.do<T>('POST', url, body, { 'Idempotency-Key': key });
+        const r = await this.do<T>('POST', url, body, { 'Idempotency-Key': key }, secret);
         if (r.replayed) opts.onReplay?.({ secretsOmittedOnReplay: r.secretsOmittedOnReplay });
         return r.data;
       } catch (e) {
@@ -265,6 +359,8 @@ export class RareCloudClient {
     return {
       Authorization: `Bearer ${this.config.token}`,
       'User-Agent': this.config.userAgent ?? `rarecloud-mcp/${SERVER_VERSION}`,
+      // On every request, so that the API also withholds a credential no tool here declares.
+      ...(this.delivery === 'link' ? { 'X-RareCloud-Secret-Delivery': 'link' } : {}),
     };
   }
 
@@ -273,6 +369,7 @@ export class RareCloudClient {
     url: string,
     body?: unknown,
     extraHeaders: Record<string, string> = {},
+    secret?: SecretRequest,
   ): Promise<DoResult<T>> {
     const headers: Record<string, string> = { ...this.baseHeaders(), ...extraHeaders };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -317,7 +414,7 @@ export class RareCloudClient {
       throw new APIError(
         {
           code: 'INVALID_RESPONSE',
-          message: `Non-JSON response (HTTP ${resp.status}): ${text.slice(0, 200)}`,
+          message: this.unreadable(method, resp.status, text, secret),
         },
         // A gateway timeout/error page in place of the API's answer: the request
         // may or may not have run, exactly like a dropped connection.
@@ -340,16 +437,20 @@ export class RareCloudClient {
       .split(',')
       .map((s) => s.trim())
       .filter((s) => s !== '');
+    const secretsOmittedOnReplay = Array.isArray(omitted) ? omitted.filter((s): s is string => typeof s === 'string') : [];
     return {
-      data,
+      data:
+        secret === undefined || this.delivery === 'inline'
+          ? data
+          : ((await deliverSecrets(this.delivery, data, secret, replayed ? secretsOmittedOnReplay : [])) as T),
       replayed,
       partialResults,
-      secretsOmittedOnReplay: Array.isArray(omitted) ? omitted.filter((s): s is string => typeof s === 'string') : [],
+      secretsOmittedOnReplay,
     };
   }
 }
 
-export function clientFromEnv(): RareCloudClient {
+export function clientFromEnv(secretDelivery?: SecretDelivery): RareCloudClient {
   const endpoint = process.env.RARECLOUD_API_ENDPOINT?.replace(/\/$/, '') ?? 'https://api.rarecloud.io';
   const token = process.env.RARECLOUD_API_TOKEN;
   if (!token) {
@@ -358,5 +459,5 @@ export function clientFromEnv(): RareCloudClient {
       message: 'Set RARECLOUD_API_TOKEN to your personal access token (Dashboard → Account → API tokens).',
     });
   }
-  return new RareCloudClient({ endpoint, token });
+  return new RareCloudClient({ endpoint, token, secretDelivery });
 }
