@@ -64,11 +64,11 @@ export const READ_ANNOTATIONS = Object.freeze({
  */
 export function secretSentence(what: string): string {
   return (
-    `SECURITY: the result contains ${what}, a live credential. Treat it as a secret: do not repeat it ` +
-    'to the user, or write it to files or logs, unless the user explicitly asks; pass it straight to ' +
-    'whatever needs it. When the result has secretDelivery, the value is not in it: savedTo is a private file ' +
-    'on this machine (use the path, do not print the file), and url or oneTimeUrl is a console link to give ' +
-    'to the user, not to open yourself.'
+    `SECURITY: the result contains ${what}, a live credential. Treat it as a secret. When the result has ` +
+    'secretDelivery, the value is not in it: savedTo is a private file on this machine (use the path, do not ' +
+    'print the file; the user can open it), and url or oneTimeUrl is a console link to give to the user, not ' +
+    'to open yourself. Only with inline delivery is the value itself in the result: do not repeat it to the ' +
+    'user, or write it to files or logs, unless the user explicitly asks; pass it straight to whatever needs it.'
   );
 }
 
@@ -447,6 +447,9 @@ export function writeTool<S extends z.ZodTypeAny>(
   if (opts.idempotent && opts.method !== 'POST') {
     throw new Error(`${opts.name}: only a POST tool can be idempotent`);
   }
+  if (opts.returnsSecret && opts.method !== 'POST') {
+    throw new Error(`${opts.name}: only a POST tool can return a secret`);
+  }
   const gated = safety.kind === 'plain' ? null : safety;
 
   // Advertise `idempotency_key` when the route honours it, and `confirm` only
@@ -579,11 +582,11 @@ function callMethod(
           : undefined,
       );
     case 'PUT':
-      return client.put(path, body, secret);
+      return client.put(path, body);
     case 'PATCH':
-      return client.patch(path, body, secret);
+      return client.patch(path, body);
     case 'DELETE':
-      return client.delete(path, secret);
+      return client.delete(path);
   }
 }
 

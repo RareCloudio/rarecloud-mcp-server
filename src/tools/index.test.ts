@@ -793,7 +793,7 @@ const RETURNS_SECRET = [
 ];
 
 test('safety: exactly the credential-returning tools carry the standard SECURITY sentence, once', () => {
-  const RESULT_SECRET = /SECURITY: the result contains [^]*?, a live credential\. Treat it as a secret: do not repeat it to the user, or write it to files or logs, unless the user explicitly asks; pass it straight to whatever needs it\./g;
+  const RESULT_SECRET = /SECURITY: the result contains [^]*?, a live credential\. Treat it as a secret\. When the result has secretDelivery, the value is not in it: [^]*? Only with inline delivery is the value itself in the result: do not repeat it to the user, or write it to files or logs, unless the user explicitly asks; pass it straight to whatever needs it\./g;
   for (const t of TOOLS) {
     const n = (t.description.match(RESULT_SECRET) ?? []).length;
     assert.equal(n, RETURNS_SECRET.includes(t.name) ? 1 : 0, `${t.name}: SECURITY result sentence count`);

@@ -422,7 +422,7 @@ for (const { title, name, c } of ALL) {
     assert.ok(entries[0].label.length > 0);
     assert.ok(entries[0].fields.length > 0 && entries[0].fields.every((f) => c.fields.includes(f)));
     assert.ok(answer.texts.some((t) => t.includes(`Saved to ${path}. Use the path; do not print the file.`)), answer.all);
-    assert.equal(answer.texts.some((t) => t.includes('KUBECONFIG=') && t.includes(path)), c.kind === 'kubeconfig');
+    assert.equal(answer.texts.some((t) => t.includes('kubectl --kubeconfig=') && t.includes(path)), c.kind === 'kubeconfig');
     for (const seen of calls) assert.equal(seen.headers.get(HEADER), null, 'file mode reads the value from the API');
   });
 }
@@ -706,13 +706,35 @@ for (const { title, name, c } of IDEMPOTENT) {
   });
 }
 
-test('replays: the web login of an app keeps its recovery note', async () => {
+// A new root password does not open an app that has its own web login, and that is said whenever the
+// first password is gone: here the paid order went through and only its answer could not be saved.
+test('a password of an app web login that could not be delivered comes with how to recover that login', async () => {
+  const c = (CASES.deploy_service as Record<string, Case>)['one-click app'];
+  const { answer } = await run('link', 'deploy_service', c.args, api(() => inlineReply(c)));
+  assertNothingPlanted(answer, c.planted);
+  assert.match(answer.all, /does not change that app login's password/);
+  assert.match(answer.all, /recovered only on the server/);
+  const delivered = await run('file', 'deploy_service', c.args, api(() => inlineReply(c)));
+  assert.doesNotMatch(delivered.answer.all, /recovered only on the server/);
+});
+
+test('a VPN answer that holds both a link and a value shows the link only', async () => {
+  for (const mode of ['link', 'file'] as const) {
+    const { answer } = await run(mode, 'get_proxy_vpn_config', { id: 'px-1' }, () => ({
+      data: { vpnConfig: 'PLANTED', secretDelivery: [{ kind: 'vpn-config', label: 'VPN', fields: [''], url: LINK }] },
+    }));
+    assertNothingPlanted(answer, []);
+    assert.ok(answer.all.includes(LINK));
+  }
+});
+
+test('replays: the web login of an app keeps its recovery note, once', async () => {
   const c = (CASES.deploy_service as Record<string, Case>)['one-click app'];
   const { answer } = await run('file', 'deploy_service', c.args, api(() => ({
     data: without(c.data), headers: { 'Idempotent-Replayed': 'true' }, envelope: { secretsOmittedOnReplay: ['appPassword'] },
   })));
-  assert.match(answer.texts[0], /does not change that app login's password/);
-  assert.match(answer.texts[0], /recovered only on the server/);
+  assert.equal(answer.all.split("does not change that app login's password").length, 2);
+  assert.match(answer.all, /recovered only on the server/);
 });
 
 test('replays in link mode: a console link that carries no secret is passed on', async () => {

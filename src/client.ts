@@ -202,7 +202,7 @@ export class RareCloudClient {
     const { text, disposition } = await this.fetchText(path, undefined, secret);
     try {
       const env = JSON.parse(text) as Envelope<unknown> | null;
-      if (env?.ok === true && hasSecretDelivery(env.data)) return { data: env.data };
+      if (env?.ok === true && hasSecretDelivery(env.data)) return { data: { secretDelivery: env.data.secretDelivery } };
     } catch {
       /* the text itself */
     }
@@ -251,30 +251,20 @@ export class RareCloudClient {
     if (opts.idempotent && isIdempotentPostPath(path)) {
       return this.postIdempotent<T>(path, body, opts.idempotent, opts.secret);
     }
-    return this.change<T>('POST', path, body, opts.headers, opts.secret);
+    await this.checkSecretDir(opts.secret);
+    return (await this.do<T>('POST', this.url(path), body, opts.headers, opts.secret)).data;
   }
 
-  async put<T = unknown>(path: string, body?: unknown, secret?: SecretRequest): Promise<T> {
-    return this.change<T>('PUT', path, body, undefined, secret);
+  async put<T = unknown>(path: string, body?: unknown): Promise<T> {
+    return (await this.do<T>('PUT', this.url(path), body)).data;
   }
 
-  async patch<T = unknown>(path: string, body?: unknown, secret?: SecretRequest): Promise<T> {
-    return this.change<T>('PATCH', path, body, undefined, secret);
+  async patch<T = unknown>(path: string, body?: unknown): Promise<T> {
+    return (await this.do<T>('PATCH', this.url(path), body)).data;
   }
 
-  async delete<T = unknown>(path: string, secret?: SecretRequest): Promise<T> {
-    return this.change<T>('DELETE', path, undefined, undefined, secret);
-  }
-
-  private async change<T>(
-    method: string,
-    path: string,
-    body?: unknown,
-    headers?: Record<string, string>,
-    secret?: SecretRequest,
-  ): Promise<T> {
-    await this.checkSecretDir(secret);
-    return (await this.do<T>(method, this.url(path), body, headers, secret)).data;
+  async delete<T = unknown>(path: string): Promise<T> {
+    return (await this.do<T>('DELETE', this.url(path))).data;
   }
 
   /**

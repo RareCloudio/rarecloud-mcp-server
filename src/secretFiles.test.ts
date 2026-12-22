@@ -76,6 +76,12 @@ for (const part of ['.rarecloud', 'secrets'] as const) {
   });
 }
 
+test('a relative home directory is refused: the files would land in whatever folder the server runs in', async () => {
+  process.env.HOME = 'rel';
+  process.env.USERPROFILE = 'rel';
+  await assert.rejects(prepareSecretDir(), /home directory/);
+});
+
 test('a file where the directory should be is refused', async () => {
   await writeFile(join(home, '.rarecloud'), 'not a directory');
   await assert.rejects(prepareSecretDir(), /not a directory/);

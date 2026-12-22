@@ -325,10 +325,7 @@ function concernsAppPassword(data: WithSecretDelivery): boolean {
 
 /** The replay note for an app or generated-password order: what a lost appPassword or serverPassword means. */
 function appReplayNote(_args: DeployArgs, info: ReplayInfo, data: unknown): string | undefined {
-  if (hasSecretDelivery(data)) {
-    if (pendingSteps(data.secretDelivery).length === 0 || !concernsAppPassword(data)) return undefined;
-    return `${replayNote(info, data)} ${NEW_ROOT_PASSWORD_EFFECT[appLoginKind(data)]}`;
-  }
+  if (hasSecretDelivery(data)) return undefined; // aboutDeployPassword says it, on a replay too
   if (info.secretsOmittedOnReplay.includes('serverPassword') && !info.secretsOmittedOnReplay.includes('appPassword')) {
     return (
       'Note: idempotent replay. The API answered with the stored result of an earlier identical request with ' +
@@ -397,8 +394,10 @@ const PASSWORD_WARNING_SUFFIX =
 function aboutDeployPassword(data: unknown): string | undefined {
   if (!hasSecretDelivery(data)) return undefined;
   const warning = (data as { warning?: unknown }).warning;
+  const app = concernsAppPassword(data);
   return [
-    concernsAppPassword(data) ? APP_PASSWORD_USE[appLoginKind(data)] : '',
+    app ? APP_PASSWORD_USE[appLoginKind(data)] : '',
+    app && pendingSteps(data.secretDelivery).length > 0 ? NEW_ROOT_PASSWORD_EFFECT[appLoginKind(data)] : '',
     typeof warning === 'string' && warning.trim() !== ''
       ? "The server may not accept this password (see warning): the user can set a new one on the server's page in the console."
       : '',
@@ -448,8 +447,12 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
   rootPassword: {
     type: 'string',
     description:
-      'Root password for the new server; a secret, never echoed or logged. Leave it out: the API then generates ' +
-      'one and delivers it safely. Never make one up and never ask the user for one in the chat. With app it must have 10 to 64 ' +
+      'Root password for the new server; a secret, never echoed or logged. Never make one up and never ask the ' +
+      'user for one in the chat. Leave it out when the server gets an SSH key, and for an app order, which ' +
+      "generates one. A cloud VM without it gets a generated consolePassword that works in the server's web " +
+      'console only, not over SSH. A legacy VPS without app needs an SSH key or a root password, or the order is ' +
+      'refused. If the user has no SSH key, help them add one (add_account_ssh_key) or send them to the console ' +
+      'to order there. With app it must have 10 to 64 ' +
       'characters with at least one uppercase letter, one digit, and a lowercase letter or one of ! # $ % * ? @ ^ _, printable ASCII only (unaccented letters, ' +
       'digits and symbols), no spaces, and none of the characters & < > " \' \\ or backtick. With app it is also ' +
       "the first password of the app's own web login (appLogin a username or an email); when the card's login " +
@@ -516,11 +519,13 @@ export const deployService: ToolDefinition = writeTool({
     `other fields depend on the family: discover them with get_product_details, list_catalog_listings, ` +
     `list_kubernetes_versions, list_regions, list_images. Preview the plan and its cost with ` +
     `get_product_details before asking the user to approve. Call check_order first to see whether the ` +
-    `order will be accepted. Outbound TCP port 25 is blocked on new cloud VMs (see get_service_smtp); if the account's Private network firewall allows port 25, a cloud-vm deploy answers 409 SMTP_EGRESS_NOT_APPROVED. For a cloud VM deployed without rootPassword, the result includes a one-time ` +
-    `consolePassword. ` +
-    `For a plain Windows legacy VPS (no app) ordered without rootPassword, the result carries a one-time ` +
-    `serverPassword (omitted on idempotent replay). Never make up a password and never ask the user for one in ` +
-    `the chat: leave rootPassword out and the API generates it, or send the user to the console to order there. ` +
+    `order will be accepted. Outbound TCP port 25 is blocked on new cloud VMs (see get_service_smtp); if the account's Private network firewall allows port 25, a cloud-vm deploy answers 409 SMTP_EGRESS_NOT_APPROVED. A cloud VM deployed without rootPassword returns a one-time ` +
+    `consolePassword that works in the server's web console only, not over SSH: give the VM an SSH key ` +
+    `(sshKeyId) for SSH. A legacy VPS without app needs an SSH key or a root password, or the order is refused; ` +
+    `a Windows one ordered with a key and no rootPassword returns a one-time serverPassword (omitted on ` +
+    `idempotent replay). An app order without rootPassword generates one. Never make up a password and never ask ` +
+    `the user for one in the chat: if the user has no SSH key, help them add one (add_account_ssh_key) or send ` +
+    `them to the console to order there. ` +
     `A generated password is delivered as a file path or a one-time console link in secretDelivery, never as ` +
     `text for the chat: pass that on (only with inline delivery is the value in the result, to give to the user ` +
     `once). A legacy VPS order may also carry an optional warning when the server built before its root password ` +

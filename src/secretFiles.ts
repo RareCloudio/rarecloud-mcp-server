@@ -6,7 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmod, lstat, mkdir, open, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
@@ -19,7 +19,10 @@ const PART_MAX = 40;
  * that creates something runs, so a bad directory stops it in time.
  */
 export async function prepareSecretDir(): Promise<string> {
-  const root = join(homedir(), '.rarecloud');
+  const home = homedir();
+  // Node returns HOME as it is, and a relative one would put the files in the folder the server runs in.
+  if (!isAbsolute(home)) throw new Error(`the home directory "${home}" is not an absolute path`);
+  const root = join(home, '.rarecloud');
   const dir = join(root, 'secrets');
   for (const part of [root, dir]) {
     try {

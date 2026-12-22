@@ -35,7 +35,7 @@ const KINDS = {
   's3-key': { label: 'Object Storage key', ext: 'env' },
   'registry-credential': { label: 'Registry credential', ext: 'txt' },
   'registry-manifest': { label: 'Registry pull secret for Kubernetes', ext: 'yaml' },
-  'vm-password': { label: 'Root password', ext: 'txt' },
+  'vm-password': { label: 'Root password for the web console', ext: 'txt' },
   'app-password': { label: 'App and root password', ext: 'txt' },
   'server-password': { label: 'Windows password', ext: 'txt' },
   'proxy-list': { label: 'Proxy list', ext: 'json' },
@@ -284,7 +284,7 @@ export function deliveryNote(entries: readonly SecretDeliveryEntry[]): string {
     .map((e) => {
       const label = e.label || 'Credential';
       if (e.savedTo) {
-        const env = e.kind === 'kubeconfig' ? ` For kubectl: KUBECONFIG=${quoted(e.savedTo)}` : '';
+        const env = e.kind === 'kubeconfig' ? ` For kubectl: kubectl --kubeconfig=${quoted(e.savedTo)}` : '';
         return `${label}: Saved to ${e.savedTo}. Use the path; do not print the file.${env}`;
       }
       if (e.oneTimeUrl) {

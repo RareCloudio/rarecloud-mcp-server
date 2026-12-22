@@ -321,10 +321,10 @@ Not covered by a tool yet, but available in the console and the CLI: the billing
 
 When a tool creates or reads a credential (a kubeconfig, an S3 key, a server password, a proxy login, a VPN config, the body of an account email), the value is kept out of the chat:
 
-- **Local server (stdio):** it is saved to a private file in `~/.rarecloud/secrets`, and the chat shows the path. Your agent can use the file without printing it, for example `KUBECONFIG=<path> kubectl get nodes`. Every call that returns a credential writes a new file, and the files stay until you delete them.
+- **Local server (stdio):** it is saved to a private file in `~/.rarecloud/secrets`, and the chat shows the path. Your agent can use the file without printing it, for example `kubectl --kubeconfig=<path> get nodes`. Every call that returns a credential writes a new file, and the files stay until you delete them.
 - **Remote server:** the chat shows a console link. It opens only for you, signed in to the console.
 
-What is not a secret by itself still appears: a proxy username, the id of an S3 key. So does what you type into the chat and what your own programs print in a sandbox. New servers get a generated password, so there is no need to type one.
+What is not a secret by itself still appears: a proxy username, the id of an S3 key. So does what you type into the chat and what your own programs print in a sandbox. A new server needs no password typed into the chat: give it an SSH key, or order an app, which generates one.
 
 An agent that can run commands on your machine can also read these files. It is told to use the path and not to print the file.
 

@@ -91,11 +91,12 @@ test('the stdio server saves to files unless the switch is exactly 1', () => {
 
 test('the note quotes a kubeconfig path only when a shell needs it', () => {
   const note = (savedTo: string) => deliveryNote([{ kind: 'kubeconfig', label: 'Kubeconfig', fields: ['kubeconfig'], savedTo }]);
-  assert.match(note('/home/u/.rarecloud/secrets/a.yaml'), /KUBECONFIG=\/home\/u\/\.rarecloud\/secrets\/a\.yaml$/);
-  assert.ok(note('C:\\Users\\Some One\\a.yaml').endsWith('KUBECONFIG="C:\\Users\\Some One\\a.yaml"'));
+  // --kubeconfig works in every shell; a KUBECONFIG= prefix is an error in PowerShell and cmd.
+  assert.ok(note('/home/u/.rarecloud/secrets/a.yaml').endsWith(' kubectl --kubeconfig=/home/u/.rarecloud/secrets/a.yaml'));
+  assert.ok(note('C:\\Users\\Some One\\a.yaml').endsWith(' kubectl --kubeconfig="C:\\Users\\Some One\\a.yaml"'));
 });
 
-test('put, patch and delete take a declared credential out like post does', async () => {
+test('no method returns a credential, declared or not', async () => {
   const client = new RareCloudClient({
     endpoint: 'http://in-process',
     token: 't',
@@ -104,9 +105,9 @@ test('put, patch and delete take a declared credential out like post does', asyn
   });
   const secret = { fields: ['password'] };
   for (const data of [
-    await client.put('/v1/x', {}, secret),
-    await client.patch('/v1/x', {}, secret),
-    await client.delete('/v1/x', secret),
+    await client.put('/v1/x', {}),
+    await client.patch('/v1/x', {}),
+    await client.delete('/v1/x'),
     await client.post('/v1/x', {}, { secret }),
     await client.get('/v1/x', undefined, undefined, secret),
   ]) {

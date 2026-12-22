@@ -224,8 +224,8 @@ export const createRegistryCredential: ToolDefinition = writeTool({
     'if the account already holds the maximum number of non-revoked credentials; revoke an unused one ' +
     'with revoke_registry_credential first (a revoked credential never counts). Also 409 when a ' +
     'credential with that name already exists, revoked ones included (names are never reused), or the ' +
-    'registry is closed (account_closed). The secret is in this response only; it can never be retrieved ' +
-    'again. ' + NOT_LAUNCHED,
+    'registry is closed (account_closed). The secret is delivered once, by this call; it can never be ' +
+    'retrieved again. ' + NOT_LAUNCHED,
   method: 'POST',
   idempotent: true,
   safety: {
@@ -547,8 +547,8 @@ export const createRegistryKubernetesManifest: ToolDefinition = writeTool({
     'plus a Kubernetes Secret manifest (`type: kubernetes.io/dockerconfigjson`) ready for `kubectl apply ' +
     '-f`. scope (default pull), expiry (30d, 90d, 1y, or never; default 30d), namespace and ' +
     'secretName (DNS-1123 labels; default "default" / "rarecloud-registry") are all optional. Counts ' +
-    'against the account\'s credential cap: 409 credential_limit once reached. Returns {credential, ' +
-    'manifest, secret}. The secret is in this response only; it can never be retrieved again. ' +
+    'against the account\'s credential cap: 409 credential_limit once reached. The ' +
+    'manifest and the secret are delivered once, by this call, and can never be retrieved again. ' +
     NOT_LAUNCHED,
   method: 'POST',
   safety: {

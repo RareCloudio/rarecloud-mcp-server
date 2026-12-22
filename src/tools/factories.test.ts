@@ -745,6 +745,16 @@ test('writeTool: omitting extraHeaders passes undefined as the 3rd argument (unc
 
 // A tool that says it returns a credential but not where would show it: nothing
 // could take the value out. Every factory refuses to make one.
+test('writeTool refuses returnsSecret on any method but POST, whose answers alone are delivered', () => {
+  for (const method of ['PUT', 'PATCH', 'DELETE'] as const) {
+    assert.throws(() => writeTool({
+      name: 'leaky', description: 'X.', method, safety: { kind: 'plain' }, input: z.object({}),
+      inputSchema: { type: 'object', properties: {} }, buildPath: () => '/v1/x',
+      returnsSecret: 'the token', secretFields: ['token'],
+    }), /leaky.*POST/);
+  }
+});
+
 test('every factory refuses returnsSecret without secretFields', () => {
   const inputSchema = { type: 'object' as const, properties: {} };
   for (const secretFields of [undefined, []]) {

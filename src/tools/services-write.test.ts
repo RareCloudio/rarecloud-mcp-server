@@ -1102,7 +1102,7 @@ test('tools that take a password never tell the model to make one up or to ask f
   };
   for (const [name, d] of Object.entries(texts)) {
     assert.match(d, /Never make (one up|up a password) and never ask the user for one in the chat/, name);
-    assert.match(d, /API (then )?generates? (it|one)|in the console/, name);
+    assert.match(d, /API generates (it|one)|(in|to) the console/, name);
   }
   // Only a cloud VM gets a generated password on a reinstall: a legacy VPS order without one is refused.
   assert.match(reinstallService.description, /on a cloud VM leave it out; a legacy VPS needs one/);
@@ -1132,6 +1132,17 @@ test('deploy_service: rootPassword says it is the first password of a web login 
   // Before ordering, the agent knows the login from the plan card, not from the answer.
   assert.match(d, /the card's login \(appLogin in the answer\)/);
   assert.ok(!d.includes('—'));
+});
+
+// The API generates a password in three cases only, and each works somewhere else (POST /v1/services).
+test('deploy_service: says what happens without rootPassword for each kind of server', () => {
+  const field = (deployService.inputSchema.properties as Record<string, { description?: string }>).rootPassword.description ?? '';
+  for (const d of [field, deployService.description]) {
+    assert.match(d, /cloud VM[^.]*consolePassword[^.]*web console only, not over SSH/);
+    assert.match(d, /legacy VPS without app needs an SSH key or a root password/);
+    assert.match(d, /user has no SSH key[^.]*console/);
+  }
+  assert.doesNotMatch(field, /Leave it out: the API then generates one/);
 });
 
 /** The note block the result adds after the order answer, or undefined when there is none. */
