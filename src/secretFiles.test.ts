@@ -3,6 +3,8 @@
 
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile, chmod } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -132,6 +134,21 @@ test('many files in the same second get different names', async () => {
   );
   assert.equal(new Set(paths).size, 20);
   for (const [i, p] of paths.entries()) assert.equal(await readFile(p, 'utf8'), `value ${i}`);
+});
+
+test('a file that is already there is never written over', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 0, 2, 3, 4, 5) });
+  t.mock.method(crypto, 'randomBytes', () => Buffer.from('0a0b0c0d', 'hex'));
+  syncBuiltinESMExports();
+  try {
+    const path = await writeSecretFile('kubeconfig', 'k8s-1', 'yaml', 'first');
+    assert.equal(basename(path), 'kubeconfig-k8s-1-20300102030405-0a0b0c0d.yaml');
+    await assert.rejects(writeSecretFile('kubeconfig', 'k8s-1', 'yaml', 'second'), { code: 'EEXIST' });
+    assert.equal(await readFile(path, 'utf8'), 'first');
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });
 
 test('the error of a failed write never holds the content', async () => {
