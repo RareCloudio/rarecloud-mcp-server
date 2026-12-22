@@ -113,7 +113,7 @@ export const getAccountActivity = readTool({
 
 export const listAccountEmails = readTool({
   name: 'list_account_emails',
-  description: 'List the emails WHMCS sent to this account (invoices, notices, password resets), newest first. Pass id to fetch a single message with its HTML body, delivered as a file or a console link (in the result only when delivery is inline); page older results with offset. Use for "what emails did I get?" or to read one message.',
+  description: 'List the emails WHMCS sent to this account (invoices, notices, password resets), newest first. Pass id to get a single message for the user to open: its HTML body is delivered as a file or a console link (in the result only when delivery is inline). Page older results with offset. Use for "what emails did I get?" or to hand the user one message.',
   inputSchema: {
     type: 'object',
     properties: {

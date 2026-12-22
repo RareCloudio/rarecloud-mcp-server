@@ -498,6 +498,36 @@ for (const mode of ['inline', undefined] as const) {
   });
 }
 
+// A new field in the API must not reach the chat because no tool here knows it yet.
+for (const mode of ['file', 'link'] as const) {
+  test(`${mode}: a credential that no tool declares is withheld by its field name`, async () => {
+    const read = await run(mode, 'get_account', {}, () => ({ data: { email: 'a@example.com', nested: [{ token: 'PLANTED-1' }] } }));
+    assertNothingPlanted(read.answer, ['PLANTED-1']);
+    assert.match(read.answer.all, /a@example\.com/);
+    const [entry] = entriesOf(read.answer);
+    assert.deepEqual(entry.fields, ['nested[].token']);
+    if (mode === 'file') assert.match(await readFile(entry.savedTo!, 'utf8'), /PLANTED-1/);
+    else assert.equal(entry.unavailable, true);
+
+    const c = CASES.create_object_storage_key as Case;
+    const created = await run(mode, 'create_object_storage_key', c.args, () => ({
+      data: { ...(c.data as object), password: 'PLANTED-2' },
+    }));
+    assertNothingPlanted(created.answer, [...c.planted, 'PLANTED-2']);
+    if (mode === 'file') {
+      const saved = await readFile(entriesOf(created.answer)[0].savedTo!, 'utf8');
+      for (const value of [...c.planted, 'PLANTED-2']) assert.ok(saved.includes(value), value);
+    }
+  });
+
+  test(`${mode}: a list keeps its rows when one holds a credential no tool declares`, async () => {
+    const { answer } = await run(mode, 'list_account_ssh_keys', {}, () => ({ data: [{ id: 'k1', secret: 'PLANTED' }, { id: 'k2' }] }));
+    assertNothingPlanted(answer, []);
+    assert.match(answer.all, /k1/);
+    assert.match(answer.all, /k2/);
+  });
+}
+
 test('an unknown secretDelivery value is refused when the server is made', () => {
   assert.throws(
     () => createRareCloudMcpServer({ endpoint: 'http://x', token: 't', secretDelivery: 'files' as unknown as 'file' }),
@@ -758,12 +788,15 @@ test('file: hostile ids from the arguments stay inside the directory', async () 
   assert.deepEqual(await readdir(home), ['.rarecloud']);
 });
 
-test('file: the VPN file keeps a safe extension whatever Content-Disposition says', async () => {
+test('file: the VPN file is .ovpn or .conf whatever Content-Disposition says', async () => {
   const cases: Array<[string | undefined, string]> = [
     ['attachment; filename="rarecloud-vpn.ovpn"', '.ovpn'],
     ['attachment; filename="rarecloud-vpn.conf"', '.conf'],
     ['attachment; filename=plain.conf', '.conf'],
     ["attachment; filename*=UTF-8''my%20vpn.conf", '.conf'],
+    ['attachment; filename="rarecloud-vpn.CONF"', '.conf'],
+    ['attachment; filename="run.bat"', '.ovpn'],
+    ['attachment; filename="vpn.conf.sh"', '.ovpn'],
     ['attachment; filename="no-extension"', '.ovpn'],
     ['attachment; filename="x.conf/../../evil"', '.ovpn'],
     ['attachment', '.ovpn'],

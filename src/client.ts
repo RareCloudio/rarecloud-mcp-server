@@ -159,10 +159,10 @@ interface DoResult<T> {
 const DEFAULT_IN_PROGRESS_WAIT_SECONDS = 5;
 const GATEWAY_STATUSES = new Set([502, 503, 504]);
 
-/** The extension of the file name in a Content-Disposition header, if it has a plain one. */
-function extensionIn(disposition: string | null): string | undefined {
+/** `ovpn` or `conf` (WireGuard) when a Content-Disposition header names such a file. Never another: it could be run. */
+function vpnExtensionIn(disposition: string | null): string | undefined {
   const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(disposition ?? '')?.[1];
-  return /\.([A-Za-z0-9]{1,10})$/.exec(name?.trim() ?? '')?.[1];
+  return /\.(ovpn|conf)$/i.exec(name?.trim() ?? '')?.[1].toLowerCase();
 }
 
 export class RareCloudClient {
@@ -207,7 +207,7 @@ export class RareCloudClient {
       /* the text itself */
     }
     if (this.delivery === 'inline' || text === '') return { text };
-    const data = await deliverSecrets(this.delivery, text, { ...secret, ext: extensionIn(disposition) });
+    const data = await deliverSecrets(this.delivery, text, { ...secret, ext: vpnExtensionIn(disposition) });
     return { data: data as WithSecretDelivery };
   }
 
@@ -440,7 +440,7 @@ export class RareCloudClient {
     const secretsOmittedOnReplay = Array.isArray(omitted) ? omitted.filter((s): s is string => typeof s === 'string') : [];
     return {
       data:
-        secret === undefined || this.delivery === 'inline'
+        this.delivery === 'inline'
           ? data
           : ((await deliverSecrets(this.delivery, data, secret, replayed ? secretsOmittedOnReplay : [])) as T),
       replayed,

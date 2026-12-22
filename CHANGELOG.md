@@ -11,6 +11,7 @@ Totals: **259 tools** (unchanged): **133 reads**, **126 writes** (**97 gated**, 
 - The local (stdio) server saves each credential to a file in `~/.rarecloud/secrets` (directory `0700`, file `0600`) and returns its path. This covers kubeconfigs, S3 keys, registry credentials and manifests, generated server and app passwords, proxy logins and lists, VPN configs, and the body of an account email. One tool call writes one file: the value itself (`.yaml`, `.ovpn`, `.conf`, `.txt`, `.html`), a `.env` for an S3 key, or JSON for a proxy list.
 - `RARECLOUD_MCP_INLINE_SECRETS=1` in the server's environment gives the previous behaviour back.
 - If a file cannot be written, the result says how to get the credential again, or a new one. It never falls back to showing the value. A directory that cannot be used stops a tool that creates something before anything is sent.
+- A credential that no tool declares is withheld too, by the name of its field (`password`, `token`, `secretAccessKey` and the like), so a new field in an API answer cannot reach the chat first.
 - `list_account_emails` treats the HTML body of an email as a credential, because the delivery email of a server holds its password.
 - The note on an idempotent replay gives the next step for a credential that was lost with the first answer.
 - `deploy_service`, `reinstall_service`, `set_service_password`, `reset_service_password` and `set_proxy_credentials` tell the agent never to make up a password and never to ask for one in the chat. `deploy_service` no longer suggests sending your own `rootPassword`.

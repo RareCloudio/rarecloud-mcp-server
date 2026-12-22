@@ -27,6 +27,32 @@ test('takeSecrets nulls each declared path in a copy and leaves the answer itsel
   assert.deepEqual(data, before);
 });
 
+test('takeSecrets also takes what no tool declared, by the name of the field, at any depth', () => {
+  const data = {
+    id: 'a',
+    credentials: { password: 'p1' },
+    'example.com/x': { list: [{ token: 't1', name: 'n' }, [{ private_key: 'k1' }]] },
+    backupCodes: ['c1', 'c2'],
+    secret: false,
+    password: '',
+  };
+  const r = takeSecrets(data, ['credentials.password']);
+  assert.deepEqual(r.data, {
+    id: 'a',
+    credentials: { password: null },
+    'example.com/x': { list: [{ token: null, name: 'n' }, [{ private_key: null }]] },
+    backupCodes: null,
+    secret: false,
+    password: '',
+  });
+  assert.deepEqual(r.taken, [
+    { field: 'credentials.password', value: 'p1' },
+    { field: 'example.com/x.list[].token', value: 't1' },
+    { field: 'example.com/x.list[][].private_key', value: 'k1' },
+    { field: 'backupCodes', value: ['c1', 'c2'] },
+  ]);
+});
+
 test('takeSecrets finds nothing in null, missing and empty values', () => {
   for (const data of [{ a: null }, { a: '' }, {}, null, undefined, '', { a: undefined }]) {
     assert.deepEqual(takeSecrets(data, ['a', 'a.b', 'a[].b']), { data, taken: [] });

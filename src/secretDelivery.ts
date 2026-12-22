@@ -9,7 +9,8 @@
 // A tool names its secret fields in `secretFields`, as paths under `data`: `a.b`,
 // `proxies[].password`, or '' for the whole body of a plain-text answer. In link
 // and file mode an answer in a shape the path does not expect is withheld as a
-// whole, never shown.
+// whole, never shown, and a credential that no tool declares is found by the name
+// of its field.
 
 import { writeSecretFile } from './secretFiles.js';
 
@@ -133,9 +134,35 @@ interface Taken {
   value: unknown;
 }
 
+/** Field names that hold a credential in any answer. The API withholds the same ones when it is asked for links. */
+const SECRET_FIELD_NAMES: ReadonlySet<string> = new Set([
+  'consolePassword', 'appPassword', 'serverPassword', 'password', 'rootPassword', 'secretAccessKey', 'secret',
+  'kubeconfig', 'privateKey', 'private_key', 'token', 'access_token', 'refresh_token', 'rotationUrl', 'otpauthUrl',
+  'qrDataUrl', 'backupCodes', 'manifest',
+]);
+
+/** Sets every value under one of those names to null, at any depth, and adds it to `taken`. */
+function takeUndeclared(node: unknown, taken: Taken[], at = ''): void {
+  if (Array.isArray(node)) {
+    for (const item of node) takeUndeclared(item, taken, `${at}[]`);
+  } else if (isObject(node)) {
+    for (const [key, value] of Object.entries(node)) {
+      const field = at === '' ? key : `${at}.${key}`;
+      const holdsOne = value !== null && value !== '' && typeof value !== 'boolean' && SECRET_FIELD_NAMES.has(key);
+      if (holdsOne) {
+        taken.push({ field, value });
+        node[key] = null;
+      } else {
+        takeUndeclared(value, taken, field);
+      }
+    }
+  }
+}
+
 /**
- * A copy of `data` with every value at `fields` set to null, and the values. A
- * path that meets another shape than it names takes the whole of what it met.
+ * A copy of `data` without its credentials, and their values: the ones at
+ * `fields`, then any other under a name that holds one. A path that meets
+ * another shape than it names takes the whole of what it met.
  */
 export function takeSecrets(data: unknown, fields: readonly string[]): { data: unknown; taken: Taken[] } {
   const holder = { root: structuredClone(data) };
@@ -160,6 +187,7 @@ export function takeSecrets(data: unknown, fields: readonly string[]): { data: u
     };
     take(holder.root, 0, () => { holder.root = null; });
   }
+  takeUndeclared(holder.root, taken);
   return { data: holder.root, taken };
 }
 
@@ -198,7 +226,7 @@ function withEntry(data: unknown, entry: SecretDeliveryEntry): unknown {
 }
 
 /**
- * The answer as a tool may see it in link or file mode: no declared value, and an
+ * The answer as a tool may see it in link or file mode: no credential, and an
  * entry in `secretDelivery` for each one. `omittedOnReplay` names what the API
  * left out of a replayed answer. Never throws for a failed write: the resource
  * exists by then, so the entry gives the next step instead.
@@ -206,7 +234,7 @@ function withEntry(data: unknown, entry: SecretDeliveryEntry): unknown {
 export async function deliverSecrets(
   mode: 'link' | 'file',
   data: unknown,
-  req: SecretRequest,
+  req: SecretRequest = { fields: [] },
   omittedOnReplay: readonly string[] = [],
 ): Promise<unknown> {
   const { data: clean, taken } = takeSecrets(data, req.fields);
@@ -221,6 +249,9 @@ export async function deliverSecrets(
     if (lost.length === 0 || hasSecretDelivery(clean)) return clean;
     return withEntry(clean, { ...describe(lost), unavailable: true, nextStep: nextStep(lost) });
   }
+
+  // A list has no place for the entry, and its other rows still count.
+  if (Array.isArray(clean)) return clean;
 
   const fields = [...new Set(taken.map((t) => t.field))];
   if (mode === 'link') {

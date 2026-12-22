@@ -178,7 +178,7 @@ Exposes **259 tools** wrapping the RareCloud REST API: **133 read tools** (inspe
 | Reverse DNS | `get_service_rdns` | Reverse DNS (PTR) record of a cloud VM's or legacy VPS's primary public IPv4 |
 | Outbound email | `get_service_smtp` | Whether port 25 is open on a cloud VM (open / blocked / pending / approved / rejected), the latest unblock request and `canRequestAfter` |
 
-Tools marked **live secret** return a real credential (a kubeconfig bearer token, proxy `ip:port:user:pass`, an S3 secret access key, or a registry credential secret). The value goes to a private file or a console link, not into the chat (see [Secrets are never printed](#secrets-are-never-printed)).
+Tools marked **live secret** return a real credential (a kubeconfig bearer token, proxy `ip:port:user:pass`, an S3 secret access key, or a registry credential secret). The value goes to a private file or a console link, not into the chat (see [Where credentials go](#where-credentials-go)).
 
 ### Write / action tools (126)
 
@@ -317,14 +317,14 @@ Notably absent by design: no password/2FA changes, no sub-user invites, no payme
 
 Not covered by a tool yet, but available in the console and the CLI: the billing alert's runway threshold and the web console URL.
 
-## Secrets are never printed
+## Where credentials go
 
-When a tool creates or reads a credential (a kubeconfig, an S3 key, a server password, a proxy login, a VPN config, the body of an account email), the value does not appear in the chat:
+When a tool creates or reads a credential (a kubeconfig, an S3 key, a server password, a proxy login, a VPN config, the body of an account email), the value is kept out of the chat:
 
-- **Local server (stdio):** it is saved to a private file in `~/.rarecloud/secrets`, and the chat shows the path. Your agent can use the file without printing it, for example `KUBECONFIG=<path> kubectl get nodes`. The files stay until you delete them.
+- **Local server (stdio):** it is saved to a private file in `~/.rarecloud/secrets`, and the chat shows the path. Your agent can use the file without printing it, for example `KUBECONFIG=<path> kubectl get nodes`. Every call that returns a credential writes a new file, and the files stay until you delete them.
 - **Remote server:** the chat shows a console link. It opens only for you, signed in to the console.
 
-New servers get a generated password, so there is no need to type one into the chat.
+What is not a secret by itself still appears: a proxy username, the id of an S3 key. So does what you type into the chat and what your own programs print in a sandbox. New servers get a generated password, so there is no need to type one.
 
 An agent that can run commands on your machine can also read these files. It is told to use the path and not to print the file.
 
@@ -345,7 +345,7 @@ Every read tool only inspects account state and is always safe to call. Every wr
 - **Gated tools refuse with zero API calls unless the call passes `confirm: true`.** No side effect, no partial charge, nothing to undo. The refusal says what the tool would have done, for example `stop_service was NOT executed because it is disruptive: it powers the server off; everything running on it stops until it is started again.`, so the agent can go back to you for an explicit go-ahead. The confirm is per call; there is no "confirm once, run twice" shortcut.
 - **Every description ends with one standard `Safety:` sentence** naming the kind and the concrete consequence, so the agent sees the same information before it calls.
 - **Every tool carries MCP annotations.** All reads set `readOnlyHint: true` (so a client can auto-approve them), plus `idempotentHint: true` and `destructiveHint: false`. All writes set `readOnlyHint: false`, and `destructiveHint` is true for destructive and disruptive tools, so an MCP client's own guardrails can treat those more cautiously. Every tool sets `openWorldHint: true` (it talks to the live RareCloud API).
-- **Credentials are marked.** The tools whose answer holds a live credential (`deploy_service` and `reinstall_service` when the API generated a password, `order_proxy` for an ISP plan's proxy list, `regenerate_proxy_credentials`, `create_cluster_kubeconfig`, `create_object_storage_key`, `create_registry_credential`, `create_registry_kubernetes_manifest`, `get_cluster_kubeconfig`, `download_cluster_kubeconfig`, `get_proxy_list`, `get_proxy_auth`, `get_proxy_request_list`, `get_residential_global_credentials`, `get_proxy_vpn_config`, and `list_account_emails` with an `id`) take it out of the result (see [Secrets are never printed](#secrets-are-never-printed)) and carry one standard SECURITY sentence that tells the agent to pass on the path or the link. Tools that take a password (`deploy_service`, `reinstall_service`, `set_service_password`, `reset_service_password`, `set_proxy_credentials`) tell the agent never to make one up and never to ask for one in the chat. Tools that take a secret as input (`set_service_password`, `reset_service_password`, `set_proxy_credentials`, and `create_sandbox` for its `env` values) tell the agent never to echo the value back. `create_sandbox` never returns `env` values: the result names the variables only (`envKeys`).
+- **Credentials are marked.** The tools whose answer holds a live credential (`deploy_service` and `reinstall_service` when the API generated a password, `order_proxy` for an ISP plan's proxy list, `regenerate_proxy_credentials`, `create_cluster_kubeconfig`, `create_object_storage_key`, `create_registry_credential`, `create_registry_kubernetes_manifest`, `get_cluster_kubeconfig`, `download_cluster_kubeconfig`, `get_proxy_list`, `get_proxy_auth`, `get_proxy_request_list`, `get_residential_global_credentials`, `get_proxy_vpn_config`, and `list_account_emails` with an `id`) take it out of the result (see [Where credentials go](#where-credentials-go)) and carry one standard SECURITY sentence that tells the agent to pass on the path or the link. Tools that take a password (`deploy_service`, `reinstall_service`, `set_service_password`, `reset_service_password`, `set_proxy_credentials`) tell the agent never to make one up and never to ask for one in the chat. Tools that take a secret as input (`set_service_password`, `reset_service_password`, `set_proxy_credentials`, and `create_sandbox` for its `env` values) tell the agent never to echo the value back. `create_sandbox` never returns `env` values: the result names the variables only (`envKeys`).
 
 ### User data on a cloud VM
 
@@ -434,7 +434,7 @@ Optional, for self-hosted / staging instances (defaults to `https://api.rareclou
 export RARECLOUD_API_ENDPOINT="https://your-instance.example.com"
 ```
 
-Optional, to have credentials in the tool results instead of in files (see [Secrets are never printed](#secrets-are-never-printed)):
+Optional, to have credentials in the tool results instead of in files (see [Where credentials go](#where-credentials-go)):
 
 ```bash
 export RARECLOUD_MCP_INLINE_SECRETS=1
@@ -553,7 +553,7 @@ Tests run on the built-in Node test runner (`node:test`) via `tsx`: no build ste
 - **Scope is exact-match per token, enforced server-side.** A token only unlocks the tools whose scope it carries; there is no wildcard scope matching (`*:read` does not imply `services:read`) and no client-side scope bypass: an unscoped or under-scoped token gets the API's own `[PERMISSION_DENIED]` response back.
 - **Writes exist and are gated.** 126 of the 259 tools mutate state. The 97 that spend money, destroy something, disrupt something running, or are security-sensitive require `confirm:true` and make no API call at all without it (see [Safety model](#safety-model)). The remaining 29 are plain (no charge, nothing torn down) and run without confirmation once the token's scope allows them.
 - **No identity/credential/money-movement surface, by design, not by gate.** Password/2FA changes, sub-user invites, payment-method management, API-token management, credit top-up, invoice payment, and affiliate activate/withdraw, and the per-resource API access switch, have no tool here at all: an agent holding even a maximally-scoped token cannot reach them. A registry test pins this exclusion list so a future change can't quietly add one back.
-- **Credentials stay out of the chat.** They are saved to private files (local server) or replaced by console links (remote server); see [Secrets are never printed](#secrets-are-never-printed).
+- **Credentials that a tool returns stay out of the chat.** They are saved to private files (local server) or replaced by console links (remote server); see [Where credentials go](#where-credentials-go).
 - Disconnect an OAuth connection or revoke a personal token at any time: **Dashboard → Account → API tokens**. Revocation is instant, no propagation delay.
 
 ## License
