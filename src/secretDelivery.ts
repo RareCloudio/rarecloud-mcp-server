@@ -115,6 +115,7 @@ const NEXT_STEP: Readonly<Record<string, string>> = {
   serverPassword: NEW_PASSWORD,
   password: PROXY_AGAIN,
   rotationUrl: PROXY_AGAIN,
+  statusUrl: PROXY_AGAIN,
   html: 'The user can read the email on the Emails page in the console.',
   '': "The user can download it on the proxy's page in the console, or call get_proxy_vpn_config again.",
 };

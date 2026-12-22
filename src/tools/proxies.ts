@@ -119,7 +119,8 @@ export const getProxyList = readTool({
     'The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   returnsSecret: 'the proxy endpoints with their usernames and passwords',
-  secretFields: ['proxies[].password', 'proxies[].rotationUrl'],
+  // The status link shows only the current IP, but whoever holds it needs no sign-in: its path ends in the line's token.
+  secretFields: ['proxies[].password', 'proxies[].rotationUrl', 'proxies[].statusUrl'],
   secretKind: 'proxy-list',
   secretResource: 'id',
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/proxy-list`,

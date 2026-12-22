@@ -430,7 +430,7 @@ export const getResidentialGlobalCredentials = readTool({
     additionalProperties: false,
   },
   returnsSecret: 'the Residential Proxies Global gateway username and password',
-  secretFields: ['password'],
+  secretFields: ['credentials.password', 'password'],
   secretKind: 'proxy-credentials',
   secretResource: 'id',
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/credentials`,

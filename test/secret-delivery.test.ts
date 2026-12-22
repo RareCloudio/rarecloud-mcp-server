@@ -176,8 +176,11 @@ const fiftyProxies = Array.from({ length: 50 }, (_, i) => ({
   username: `user${i}`,
   password: `PLANTED-proxy-${i}-end`,
   rotationUrl: `https://rotate.example.com/PLANTED-rotate-${i}-end`,
+  statusUrl: `https://rotate.example.com/status/PLANTED-status-${i}-end`,
 }));
-const fiftyPlanted = fiftyProxies.flatMap((p) => [p.password, `PLANTED-rotate-${p.port - 8000}-end`]);
+const fiftyPlanted = fiftyProxies.flatMap((p) => [
+  p.password, `PLANTED-rotate-${p.port - 8000}-end`, `PLANTED-status-${p.port - 8000}-end`,
+]);
 
 const DEPLOY_FIELDS = ['consolePassword', 'appPassword', 'serverPassword'];
 const LISTING = [{ sku: 'plan-a', apps: [{ name: 'some-app' }] }];
@@ -207,7 +210,7 @@ const CASES: Record<string, Case | Record<string, Case>> = {
   get_proxy_list: {
     args: { id: 'px-1' },
     data: { proxies: fiftyProxies },
-    fields: ['proxies[].password', 'proxies[].rotationUrl'], planted: fiftyPlanted,
+    fields: ['proxies[].password', 'proxies[].rotationUrl', 'proxies[].statusUrl'], planted: fiftyPlanted,
     kind: 'proxy-list', ext: '.json', resource: 'px-1', file: holdsJson(fiftyPlanted, ['203.0.113.50', 'user49']),
     visible: ['px-1', '203.0.113.50', 'user49'], next: /get_proxy_list/,
   },
@@ -228,7 +231,7 @@ const CASES: Record<string, Case | Record<string, Case>> = {
   get_residential_global_credentials: {
     args: { id: 'px-1' },
     data: { host: 'gw.example.com', port: 7000, username: 'u1', password: 'PLANTED-gateway-pass' },
-    fields: ['password'], planted: ['PLANTED-gateway-pass'],
+    fields: ['credentials.password', 'password'], planted: ['PLANTED-gateway-pass'],
     kind: 'proxy-credentials', ext: '.txt', resource: 'px-1', file: 'PLANTED-gateway-pass',
     visible: ['px-1', 'gw.example.com', 'u1'], next: /console/,
   },
@@ -241,7 +244,7 @@ const CASES: Record<string, Case | Record<string, Case>> = {
   },
   order_proxy: {
     args: { kind: 'residential-isp', ips: 3, cycle: 'month', locationId: '1', protocol: 'http', authType: 'password', confirm: true },
-    data: { service: { id: 'px-9' }, invoiceId: 12, paid: true, proxies: fiftyProxies.slice(0, 3).map(({ rotationUrl: _r, ...p }) => p) },
+    data: { service: { id: 'px-9' }, invoiceId: 12, paid: true, proxies: fiftyProxies.slice(0, 3).map(({ rotationUrl: _r, statusUrl: _s, ...p }) => p) },
     fields: ['proxies[].password'], planted: fiftyProxies.slice(0, 3).map((p) => p.password),
     kind: 'proxy-list', ext: '.json', resource: 'px-9', file: holdsJson(fiftyProxies.slice(0, 3).map((p) => p.password), ['203.0.113.3']),
     visible: ['px-9', '203.0.113.3'], next: /get_proxy_list/,
@@ -339,7 +342,7 @@ function assertNothingPlanted(answer: ToolAnswer, planted: string[]) {
 }
 
 const SECRET_KEYS = new Set([
-  'kubeconfig', 'password', 'rotationUrl', 'html', 'secretAccessKey', 'secret', 'manifest',
+  'kubeconfig', 'password', 'rotationUrl', 'statusUrl', 'html', 'secretAccessKey', 'secret', 'manifest',
   'consolePassword', 'appPassword', 'serverPassword',
 ]);
 
