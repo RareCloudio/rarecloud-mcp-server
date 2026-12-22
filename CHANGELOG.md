@@ -2,6 +2,24 @@
 
 All notable changes to `@rarecloudio/mcp-server` are recorded here.
 
+## 0.13.0 (2026-12-22)
+
+Totals: **259 tools** (unchanged): **133 reads**, **126 writes** (**97 gated**, 29 plain), 53 take `idempotency_key`. No tool, input or scope was renamed or removed.
+
+### Changed: credentials no longer appear in the chat
+
+- The local (stdio) server saves each credential to a file in `~/.rarecloud/secrets` (directory `0700`, file `0600`) and returns its path. This covers kubeconfigs, S3 keys, registry credentials and manifests, generated server and app passwords, proxy logins and lists, VPN configs, and the body of an account email. One tool call writes one file: the value itself (`.yaml`, `.ovpn`, `.conf`, `.txt`, `.html`), a `.env` for an S3 key, or JSON for a proxy list.
+- `RARECLOUD_MCP_INLINE_SECRETS=1` in the server's environment gives the previous behaviour back.
+- If a file cannot be written, the result says how to get the credential again, or a new one. It never falls back to showing the value. A directory that cannot be used stops a tool that creates something before anything is sent.
+- `list_account_emails` treats the HTML body of an email as a credential, because the delivery email of a server holds its password.
+- The note on an idempotent replay gives the next step for a credential that was lost with the first answer.
+- `deploy_service`, `reinstall_service`, `set_service_password`, `reset_service_password` and `set_proxy_credentials` tell the agent never to make up a password and never to ask for one in the chat. `deploy_service` no longer suggests sending your own `rootPassword`.
+
+### Added: `secretDelivery` for library callers
+
+- `createRareCloudMcpServer({ secretDelivery })` takes `inline` (the default, as in 0.12.0), `link` (asks the API for console links with `X-RareCloud-Secret-Delivery: link` and shows no value even when the API ignores it) or `file`.
+- Each tool that returns a credential declares where it is in `TOOLS[].secretFields`. A tool marked as returning one cannot be made without it.
+
 ## 0.12.0 (2026-12-20)
 
 Totals: **259 tools** (was 231): **133 reads** (+18), **126 writes** (+10: **97 gated**, 29 plain), 53 take `idempotency_key` (54 mirrored covered POST routes). No tool was renamed or removed.

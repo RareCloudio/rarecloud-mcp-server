@@ -469,14 +469,18 @@ test('link: the header goes on every request, also from a tool that declares no 
   assert.equal(calls[0].headers.get(HEADER), 'link');
 });
 
-test('file: links from an API that forces them are passed on, and no file is written', async () => {
-  for (const { name, c } of ALL) {
-    const { answer } = await run('file', name, c.args, api(() => linkReply(c)));
-    assert.equal(answer.isError, false, answer.all);
-    assert.equal(entriesOf(answer)[0][c.once ? 'oneTimeUrl' : 'url'], c.once ? ONE_TIME : LINK, name);
-  }
-  assert.deepEqual(await savedFiles(), []);
-});
+// An OAuth token always gets links, whatever this server asked for.
+for (const mode of ['file', 'inline'] as const) {
+  test(`${mode}: links from an API that forces them are passed on, and no file is written`, async () => {
+    for (const { name, c } of ALL) {
+      const { answer } = await run(mode, name, c.args, api(() => linkReply(c)));
+      assert.equal(answer.isError, false, answer.all);
+      assert.equal(entriesOf(answer)[0][c.once ? 'oneTimeUrl' : 'url'], c.once ? ONE_TIME : LINK, name);
+      assertVisible(answer, c);
+    }
+    assert.deepEqual(await savedFiles(), []);
+  });
+}
 
 // --- inline mode: 0.12.0 --------------------------------------------------------
 

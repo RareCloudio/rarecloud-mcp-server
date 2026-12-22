@@ -36,6 +36,6 @@ test('the MCP SDK is pinned exactly', () => {
   assert.equal(pkg.dependencies['@modelcontextprotocol/sdk'], '1.29.0');
 });
 
-test('version is 0.12.0', () => {
-  assert.equal(pkg.version, '0.12.0');
+test('version is 0.13.0', () => {
+  assert.equal(pkg.version, '0.13.0');
 });

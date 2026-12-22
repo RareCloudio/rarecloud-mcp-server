@@ -87,7 +87,7 @@ Exposes **259 tools** wrapping the RareCloud REST API: **133 read tools** (inspe
 | | `get_two_factor_status` | Whether 2FA (TOTP) is enabled on the account |
 | | `list_account_ssh_keys` | Account-wide SSH public keys (offered at deploy time) |
 | | `get_account_activity` | Account audit trail: sign-ins, 2FA changes, service + billing actions |
-| | `list_account_emails` | Emails WHMCS sent to this account, newest first |
+| | `list_account_emails` | Emails WHMCS sent to this account, newest first; with `id`, one email whose body is a **live secret** (a delivery email holds a password) |
 | | `list_account_contacts` | Billing / technical contacts (email-copy recipients, no login) |
 | | `list_api_access` | Resources the user made read-only for agents and API tokens (check before planning changes) |
 | Cloud infrastructure | `list_volumes` | Block-storage volumes: id, name, size, status, attachment, region |
@@ -178,7 +178,7 @@ Exposes **259 tools** wrapping the RareCloud REST API: **133 read tools** (inspe
 | Reverse DNS | `get_service_rdns` | Reverse DNS (PTR) record of a cloud VM's or legacy VPS's primary public IPv4 |
 | Outbound email | `get_service_smtp` | Whether port 25 is open on a cloud VM (open / blocked / pending / approved / rejected), the latest unblock request and `canRequestAfter` |
 
-Tools marked **live secret** return a real credential (a kubeconfig bearer token, proxy `ip:port:user:pass`, an S3 secret access key, or a registry credential secret). Their descriptions carry the standard SECURITY sentence (see [Safety model](#safety-model)).
+Tools marked **live secret** return a real credential (a kubeconfig bearer token, proxy `ip:port:user:pass`, an S3 secret access key, or a registry credential secret). The value goes to a private file or a console link, not into the chat (see [Secrets are never printed](#secrets-are-never-printed)).
 
 ### Write / action tools (126)
 
@@ -317,6 +317,19 @@ Notably absent by design: no password/2FA changes, no sub-user invites, no payme
 
 Not covered by a tool yet, but available in the console and the CLI: the billing alert's runway threshold and the web console URL.
 
+## Secrets are never printed
+
+When a tool creates or reads a credential (a kubeconfig, an S3 key, a server password, a proxy login, a VPN config, the body of an account email), the value does not appear in the chat:
+
+- **Local server (stdio):** it is saved to a private file in `~/.rarecloud/secrets`, and the chat shows the path. Your agent can use the file without printing it, for example `KUBECONFIG=<path> kubectl get nodes`. The files stay until you delete them.
+- **Remote server:** the chat shows a console link. It opens only for you, signed in to the console.
+
+New servers get a generated password, so there is no need to type one into the chat.
+
+An agent that can run commands on your machine can also read these files. It is told to use the path and not to print the file.
+
+To get the values back in the tool results on your own machine, set `RARECLOUD_MCP_INLINE_SECRETS=1` in the server's environment.
+
 ## Safety model
 
 Every read tool only inspects account state and is always safe to call. Every write tool has exactly **one safety kind**, and everything safety-related is derived from it in one place (the `writeTool` factory), so no tool hand-writes its own warning:
@@ -332,7 +345,7 @@ Every read tool only inspects account state and is always safe to call. Every wr
 - **Gated tools refuse with zero API calls unless the call passes `confirm: true`.** No side effect, no partial charge, nothing to undo. The refusal says what the tool would have done, for example `stop_service was NOT executed because it is disruptive: it powers the server off; everything running on it stops until it is started again.`, so the agent can go back to you for an explicit go-ahead. The confirm is per call; there is no "confirm once, run twice" shortcut.
 - **Every description ends with one standard `Safety:` sentence** naming the kind and the concrete consequence, so the agent sees the same information before it calls.
 - **Every tool carries MCP annotations.** All reads set `readOnlyHint: true` (so a client can auto-approve them), plus `idempotentHint: true` and `destructiveHint: false`. All writes set `readOnlyHint: false`, and `destructiveHint` is true for destructive and disruptive tools, so an MCP client's own guardrails can treat those more cautiously. Every tool sets `openWorldHint: true` (it talks to the live RareCloud API).
-- **Credentials are marked.** Tools whose result contains a live credential (`deploy_service` and `reinstall_service` when they return a one-time console password, `deploy_service` also when a one-click app order returns a generated `appPassword`, the only copy of the server's root password as generated. For an app with a web login of its own it is also that login's first password; for an app whose login is `root` it opens a page on the server that shows the app's own secret: the description tells the agent to give it to the user once and write it nowhere else, `order_proxy` for an ISP plan's proxy list, `regenerate_proxy_credentials`, `create_cluster_kubeconfig`, `create_object_storage_key`, `create_registry_credential`, `create_registry_kubernetes_manifest`, `get_cluster_kubeconfig`, `download_cluster_kubeconfig`, `get_proxy_list`, `get_proxy_auth`, `get_proxy_request_list`, `get_residential_global_credentials`, `get_proxy_vpn_config`) carry one standard sentence: *SECURITY: the result contains ..., a live credential. Treat it as a secret: do not repeat it to the user, or write it to files or logs, unless the user explicitly asks; pass it straight to whatever needs it.* Tools that take a secret as input (`set_service_password`, `reset_service_password`, `set_proxy_credentials`, and `create_sandbox` for its `env` values) tell the agent never to echo the value back. `create_sandbox` never returns `env` values: the result names the variables only (`envKeys`).
+- **Credentials are marked.** The tools whose answer holds a live credential (`deploy_service` and `reinstall_service` when the API generated a password, `order_proxy` for an ISP plan's proxy list, `regenerate_proxy_credentials`, `create_cluster_kubeconfig`, `create_object_storage_key`, `create_registry_credential`, `create_registry_kubernetes_manifest`, `get_cluster_kubeconfig`, `download_cluster_kubeconfig`, `get_proxy_list`, `get_proxy_auth`, `get_proxy_request_list`, `get_residential_global_credentials`, `get_proxy_vpn_config`, and `list_account_emails` with an `id`) take it out of the result (see [Secrets are never printed](#secrets-are-never-printed)) and carry one standard SECURITY sentence that tells the agent to pass on the path or the link. Tools that take a password (`deploy_service`, `reinstall_service`, `set_service_password`, `reset_service_password`, `set_proxy_credentials`) tell the agent never to make one up and never to ask for one in the chat. Tools that take a secret as input (`set_service_password`, `reset_service_password`, `set_proxy_credentials`, and `create_sandbox` for its `env` values) tell the agent never to echo the value back. `create_sandbox` never returns `env` values: the result names the variables only (`envKeys`).
 
 ### User data on a cloud VM
 
@@ -359,7 +372,7 @@ A dropped connection after the API created something used to leave the agent gue
 - Without `idempotency_key`, the server makes a fresh UUIDv4 key for the call and, if the connection drops or times out before the answer arrives, retries **once** with that same key.
 - If the API says the first request with that key is still running (`409 IDEMPOTENCY_IN_PROGRESS`), the server waits the `Retry-After` time (at most 10 seconds) and asks again with the same key, up to 3 times.
 - `422 IDEMPOTENCY_KEY_REUSED` (the key was used for a different request) and every other API error are final: no retry.
-- A replayed answer starts with a note saying it is a replay and that the operation ran once. Secrets are never stored for a replay: when the first answer held one (a console password, a secret key), the note passes on `secretsOmittedOnReplay` so the agent knows it was shown only the first time.
+- A replayed answer starts with a note saying it is a replay and that the operation ran once. Secrets are never stored for a replay, so the note says how to get the credential again, or a new one, if the first answer was lost.
 - The confirm gate still comes first: without `confirm:true` a gated tool makes no key and no request.
 - No other POST ever carries the header, and no other request is ever retried.
 
@@ -369,7 +382,7 @@ For anything outside the 126 write tools, the agent can read, recommend, and gen
 
 ## Local install (stdio via npx)
 
-If you prefer running the server on your own machine over stdio (instead of the hosted remote server at `https://api.rarecloud.io/mcp`), this package requires Node.js **21+** (the package's `engines` field). The test suite needs it too: `npm test` passes a glob (`src/**/*.test.ts`) straight to `node --test`, which only gained glob-pattern support in Node 21.
+If you prefer running the server on your own machine over stdio (instead of the hosted remote server at `https://api.rarecloud.io/mcp`), this package requires Node.js **21+** (the package's `engines` field). The test suite needs it too: `npm test` passes globs (such as `src/**/*.test.ts`) straight to `node --test`, which only gained glob-pattern support in Node 21.
 
 ```bash
 npm install -g @rarecloudio/mcp-server
@@ -395,6 +408,8 @@ const server = createRareCloudMcpServer({
 // connect it to any MCP transport, e.g. await server.connect(transport)
 ```
 
+`secretDelivery` says what happens to a credential in an API answer: `inline` (the default) leaves it in the tool result, `file` saves it on this machine as the stdio server does, and `link` asks the API for a console link instead.
+
 ## Configure
 
 Get an API token: **Dashboard → Account → API tokens → New token**. Pick scopes for what you want the agent to do:
@@ -417,6 +432,12 @@ Optional, for self-hosted / staging instances (defaults to `https://api.rareclou
 
 ```bash
 export RARECLOUD_API_ENDPOINT="https://your-instance.example.com"
+```
+
+Optional, to have credentials in the tool results instead of in files (see [Secrets are never printed](#secrets-are-never-printed)):
+
+```bash
+export RARECLOUD_MCP_INLINE_SECRETS=1
 ```
 
 ## Use locally with Claude Desktop (stdio)
@@ -523,7 +544,7 @@ Then point Claude Desktop at your local checkout:
 npm test
 ```
 
-Tests run on the built-in Node test runner (`node:test`) via `tsx`: no build step, no network. Each tool is exercised against an injected mock client that records the request path and returns a canned payload, so the suite asserts path construction, input-schema shape, JSON-vs-raw output, secret-handling guidance, and error mapping without ever calling the live API. For write tools, the same fake-client harness also proves every gated tool (97, pinned by name and kind) refuses with its reason and makes zero requests when `confirm` is omitted, that every tool carries the right MCP annotations, that both the zod input and the JSON `inputSchema` enforce the same bounds (mirrored both layers), and that every dynamic path segment is guarded against path traversal. Further tests drop the first answer of an idempotent request and prove the retry reuses the same key, pin which tools take `idempotency_key` against the API's covered routes, and pin the `RESOURCE_PROTECTED` error text. A registry invariant test pins the exposed tool count (259) and enforces unique names, well-formed schemas, and, for the write-scope surfaces, an exact pinned set of tool names per scope, so a future change can't silently add a tool under the wrong scope.
+Tests run on the built-in Node test runner (`node:test`) via `tsx`: no build step, no network. Each tool is exercised against an injected mock client that records the request path and returns a canned payload, so the suite asserts path construction, input-schema shape, JSON-vs-raw output, secret-handling guidance, and error mapping without ever calling the live API. For write tools, the same fake-client harness also proves every gated tool (97, pinned by name and kind) refuses with its reason and makes zero requests when `confirm` is omitted, that every tool carries the right MCP annotations, that both the zod input and the JSON `inputSchema` enforce the same bounds (mirrored both layers), and that every dynamic path segment is guarded against path traversal. Further tests drop the first answer of an idempotent request and prove the retry reuses the same key, pin which tools take `idempotency_key` against the API's covered routes, and pin the `RESOURCE_PROTECTED` error text. For every tool that returns a credential, an end-to-end test plants a value in the API's answer and proves that it reaches the file and no part of the result. A registry invariant test pins the exposed tool count (259) and enforces unique names, well-formed schemas, and, for the write-scope surfaces, an exact pinned set of tool names per scope, so a future change can't silently add a tool under the wrong scope.
 
 ## Security
 
@@ -532,7 +553,7 @@ Tests run on the built-in Node test runner (`node:test`) via `tsx`: no build ste
 - **Scope is exact-match per token, enforced server-side.** A token only unlocks the tools whose scope it carries; there is no wildcard scope matching (`*:read` does not imply `services:read`) and no client-side scope bypass: an unscoped or under-scoped token gets the API's own `[PERMISSION_DENIED]` response back.
 - **Writes exist and are gated.** 126 of the 259 tools mutate state. The 97 that spend money, destroy something, disrupt something running, or are security-sensitive require `confirm:true` and make no API call at all without it (see [Safety model](#safety-model)). The remaining 29 are plain (no charge, nothing torn down) and run without confirmation once the token's scope allows them.
 - **No identity/credential/money-movement surface, by design, not by gate.** Password/2FA changes, sub-user invites, payment-method management, API-token management, credit top-up, invoice payment, and affiliate activate/withdraw, and the per-resource API access switch, have no tool here at all: an agent holding even a maximally-scoped token cannot reach them. A registry test pins this exclusion list so a future change can't quietly add one back.
-- The tools that return live credentials (kubeconfigs, proxy endpoint/auth lists, one-time console passwords) carry the standard SECURITY sentence so the agent doesn't echo them back unprompted.
+- **Credentials stay out of the chat.** They are saved to private files (local server) or replaced by console links (remote server); see [Secrets are never printed](#secrets-are-never-printed).
 - Disconnect an OAuth connection or revoke a personal token at any time: **Dashboard → Account → API tokens**. Revocation is instant, no propagation delay.
 
 ## License
