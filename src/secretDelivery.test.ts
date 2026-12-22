@@ -53,6 +53,12 @@ test('takeSecrets also takes what no tool declared, by the name of the field, at
   ]);
 });
 
+test('takeSecrets leaves sandbox labels alone: the customer names them', () => {
+  const data = { sandboxes: [{ id: 's1', labels: { token: 'job-7', manifest: 'v2' } }] };
+  assert.deepEqual(takeSecrets(data, []), { data, taken: [] });
+  assert.deepEqual(takeSecrets({ labels: { token: 'job-7' }, token: 't1' }, []).data, { labels: { token: 'job-7' }, token: null });
+});
+
 test('takeSecrets finds nothing in null, missing and empty values', () => {
   for (const data of [{ a: null }, { a: '' }, {}, null, undefined, '', { a: undefined }]) {
     assert.deepEqual(takeSecrets(data, ['a', 'a.b', 'a[].b']), { data, taken: [] });
@@ -94,6 +100,8 @@ test('the note quotes a kubeconfig path only when a shell needs it', () => {
   // --kubeconfig works in every shell; a KUBECONFIG= prefix is an error in PowerShell and cmd.
   assert.ok(note('/home/u/.rarecloud/secrets/a.yaml').endsWith(' kubectl --kubeconfig=/home/u/.rarecloud/secrets/a.yaml'));
   assert.ok(note('C:\\Users\\Some One\\a.yaml').endsWith(' kubectl --kubeconfig="C:\\Users\\Some One\\a.yaml"'));
+  // With another credential next to it the file is the whole answer as JSON, which kubectl does not read.
+  assert.doesNotMatch(note('/home/u/.rarecloud/secrets/a.json'), /kubectl/);
 });
 
 test('no method returns a credential, declared or not', async () => {

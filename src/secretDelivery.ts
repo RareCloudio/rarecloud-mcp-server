@@ -153,7 +153,8 @@ function takeUndeclared(node: unknown, taken: Taken[], at = ''): void {
       if (holdsOne) {
         taken.push({ field, value });
         node[key] = null;
-      } else {
+      } else if (key !== 'labels') {
+        // The customer names a sandbox label, so `token` in there is no credential of ours.
         takeUndeclared(value, taken, field);
       }
     }
@@ -285,7 +286,7 @@ export function deliveryNote(entries: readonly SecretDeliveryEntry[]): string {
     .map((e) => {
       const label = e.label || 'Credential';
       if (e.savedTo) {
-        const env = e.kind === 'kubeconfig' ? ` For kubectl: kubectl --kubeconfig=${quoted(e.savedTo)}` : '';
+        const env = e.kind === 'kubeconfig' && e.savedTo.endsWith('.yaml') ? ` For kubectl: kubectl --kubeconfig=${quoted(e.savedTo)}` : '';
         return `${label}: Saved to ${e.savedTo}. Use the path; do not print the file.${env}`;
       }
       if (e.oneTimeUrl) {
