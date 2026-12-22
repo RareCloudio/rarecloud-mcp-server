@@ -61,6 +61,10 @@ function fakeClient(
       calls.push({ method: 'GET_TEXT', path, idempotent: false });
       return textImpl(path);
     },
+    getSecretText: async (path: string) => {
+      calls.push({ method: 'GET_SECRET_TEXT', path, idempotent: false });
+      return { text: textImpl(path) };
+    },
     post: rec('POST'),
     put: rec('PUT'),
     patch: rec('PATCH'),
@@ -309,14 +313,14 @@ test('get_proxy_auto_top_up & list_proxy_presets: GET paths and traversal guards
 // 4. get_proxy_vpn_config & check_proxy_request
 // ===========================================================================
 
-test('get_proxy_vpn_config: calls getText, returns plain text verbatim, and carries SECURITY sentence', async () => {
+test('get_proxy_vpn_config: calls getSecretText, returns plain inline text verbatim, and carries SECURITY sentence', async () => {
   assert.deepEqual(getProxyVpnConfig.annotations, READ_ANN);
   assert.match(getProxyVpnConfig.description, /SECURITY: the result contains .*?, a live credential\./);
   const rawConf = '[Interface]\nPrivateKey = abc123\n[Peer]\nEndpoint = vpn.rarecloud.io:51820\n';
   const { client, calls } = fakeClient(undefined, () => rawConf);
   const res = await getProxyVpnConfig.handler(client, { id: 'vpn-1' });
   assert.equal(res.isError, undefined);
-  assert.deepEqual(calls, [{ method: 'GET_TEXT', path: '/v1/proxies/vpn-1/vpn-config', idempotent: false }]);
+  assert.deepEqual(calls, [{ method: 'GET_SECRET_TEXT', path: '/v1/proxies/vpn-1/vpn-config', idempotent: false }]);
   assert.equal(textOf(res), rawConf);
 
   const bad = fakeClient();

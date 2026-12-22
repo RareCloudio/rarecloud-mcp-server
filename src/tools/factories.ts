@@ -13,12 +13,22 @@
 //              marking as the factory-built reads.
 //
 // Every read tool carries READ_ANNOTATIONS (readOnlyHint etc.) so MCP clients
-// can auto-approve reads. A read that returns a live credential passes
-// `returnsSecret`, which appends the one standardized SECURITY sentence.
+// can auto-approve reads. A tool that returns a live credential passes
+// `returnsSecret`, which appends the one standardized SECURITY sentence, and
+// `secretFields`, which the client uses to keep the value out of the result
+// (secretDelivery.ts). One without the other is refused when the tool is made.
 
 import { z } from 'zod';
 import { APIError, type RareCloudClient } from '../client.js';
 import { isIdempotentPostPath, isValidIdempotencyKey, type ReplayInfo } from '../idempotency.js';
+import {
+  deliveryNote,
+  hasSecretDelivery,
+  pendingSteps,
+  type SecretKind,
+  type SecretRequest,
+  type WithSecretDelivery,
+} from '../secretDelivery.js';
 import { type ToolDefinition, type ToolCallResult, jsonResult, errorResult } from './types.js';
 
 // Encode a value as a single URL path segment, rejecting path-traversal tokens.
@@ -56,7 +66,9 @@ export function secretSentence(what: string): string {
   return (
     `SECURITY: the result contains ${what}, a live credential. Treat it as a secret: do not repeat it ` +
     'to the user, or write it to files or logs, unless the user explicitly asks; pass it straight to ' +
-    'whatever needs it.'
+    'whatever needs it. When the result has secretDelivery, the value is not in it: savedTo is a private file ' +
+    'on this machine (use the path, do not print the file), and url or oneTimeUrl is a console link to give ' +
+    'to the user, not to open yourself.'
   );
 }
 
@@ -71,9 +83,66 @@ export function inputSecretSentence(what: string): string {
   );
 }
 
-export interface ReadOptions {
+/** What a tool that returns a live credential declares about it. */
+export interface SecretOptions {
   /** The result contains a live credential; names it for the SECURITY sentence. */
   returnsSecret?: string;
+  /**
+   * Required with returnsSecret: where the credential is in the answer, as paths
+   * under `data` (`a.b`, `proxies[].password`, '' for a whole plain-text body).
+   * The same fields the API declares for the route.
+   */
+  secretFields?: readonly string[];
+  /** What it is, for the file name and its label; per field when the tool returns one of several. */
+  secretKind?: SecretKind | Readonly<Record<string, SecretKind>>;
+  /** The argument that names the resource in the file name. Default: the id in the answer. */
+  secretResource?: string;
+}
+
+/** Refuses a tool that says it returns a credential but not where: nothing could take it out. */
+function checkSecretOptions(name: string, opts: SecretOptions): void {
+  if (opts.returnsSecret && !opts.secretFields?.length) {
+    throw new Error(`${name}: a tool with returnsSecret must declare its secretFields`);
+  }
+}
+
+function secretRequest(opts: SecretOptions, args: Record<string, unknown>): SecretRequest | undefined {
+  if (!opts.secretFields?.length) return undefined;
+  const resource = opts.secretResource === undefined ? undefined : args[opts.secretResource];
+  return {
+    fields: opts.secretFields,
+    kind: opts.secretKind,
+    resource: resource === undefined ? undefined : String(resource),
+  };
+}
+
+/**
+ * The result of an answer whose credentials were delivered as a file or a link:
+ * the answer with the ids the tool was called with, then what to do with each
+ * file or link. `about` adds what the tool knows about the credential itself.
+ */
+export function deliveredResult(
+  data: WithSecretDelivery,
+  args: Record<string, unknown>,
+  about?: string,
+): ToolCallResult {
+  const ids = Object.fromEntries(Object.entries(args).filter(([k, v]) => /^id$|_id$/.test(k) && v !== undefined));
+  const note = [deliveryNote(data.secretDelivery), about].filter(Boolean).join('\n');
+  return { content: [...jsonResult({ ...ids, ...data }).content, { type: 'text', text: note }] };
+}
+
+/** The result of a read: the answer as JSON, or its files and links when it has them. */
+function readResult(data: unknown, args: Record<string, unknown>): ToolCallResult {
+  return hasSecretDelivery(data) ? deliveredResult(data, args) : jsonResult(data);
+}
+
+/** GET for a read tool; the request names the tool's secret fields when it has any. */
+function getFor(client: RareCloudClient, path: string, opts: SecretOptions, args: Record<string, unknown>): Promise<unknown> {
+  const secret = secretRequest(opts, args);
+  return secret ? client.get(path, undefined, undefined, secret) : client.get(path);
+}
+
+export interface ReadOptions extends SecretOptions {
   /** readOne only: the list_* tool the id comes from, named in the id parameter description. */
   idSource?: string;
 }
@@ -82,27 +151,41 @@ function withSecret(description: string, returnsSecret?: string): string {
   return returnsSecret ? `${description} ${secretSentence(returnsSecret)}` : description;
 }
 
-/** Hand-written read tool: adds READ_ANNOTATIONS and the optional SECURITY sentence. */
+/** `secretFields` on the definition, only for a tool that has them. */
+const declaredFields = (opts: SecretOptions): Pick<ToolDefinition, 'secretFields'> =>
+  opts.secretFields ? { secretFields: opts.secretFields } : {};
+
+/**
+ * Hand-written read tool: adds READ_ANNOTATIONS and the optional SECURITY
+ * sentence. A handler that reads a credential gets the request to pass to the client.
+ */
 export function defineReadTool(
-  def: Omit<ToolDefinition, 'annotations'>,
+  def: Omit<ToolDefinition, 'annotations' | 'secretFields' | 'handler'> & {
+    handler: (client: RareCloudClient, args: Record<string, unknown>, secret?: SecretRequest) => Promise<ToolCallResult>;
+  },
   opts: ReadOptions = {},
 ): ToolDefinition {
+  checkSecretOptions(def.name, opts);
   return {
     ...def,
+    ...declaredFields(opts),
     description: withSecret(def.description, opts.returnsSecret),
     annotations: { ...READ_ANNOTATIONS },
+    handler: (client, args) => def.handler(client, args, secretRequest(opts, args)),
   };
 }
 
 export function readList(name: string, path: string, description: string, opts: ReadOptions = {}): ToolDefinition {
+  checkSecretOptions(name, opts);
   return {
     name,
+    ...declaredFields(opts),
     description: withSecret(description, opts.returnsSecret),
     annotations: { ...READ_ANNOTATIONS },
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    async handler(client) {
+    async handler(client, args) {
       try {
-        return jsonResult(await client.get(path));
+        return readResult(await getFor(client, path, opts, args), args);
       } catch (e) {
         return errorResult(e instanceof APIError ? e.message : (e as Error).message);
       }
@@ -117,8 +200,10 @@ export function readOne(
   idKey = 'id',
   opts: ReadOptions = {},
 ): ToolDefinition {
+  checkSecretOptions(name, opts);
   return {
     name,
+    ...declaredFields(opts),
     description: withSecret(description, opts.returnsSecret),
     annotations: { ...READ_ANNOTATIONS },
     inputSchema: {
@@ -132,7 +217,7 @@ export function readOne(
     async handler(client, args) {
       try {
         const seg = encodeSegment(args[idKey], idKey);
-        return jsonResult(await client.get(`${prefix}/${seg}`));
+        return readResult(await getFor(client, `${prefix}/${seg}`, opts, args), args);
       } catch (e) {
         return errorResult(e instanceof APIError ? e.message : (e as Error).message);
       }
@@ -145,16 +230,17 @@ export function readTool(opts: {
   description: string;
   inputSchema: Record<string, unknown>;
   buildPath: (args: Record<string, unknown>) => string;
-  returnsSecret?: string;
-}): ToolDefinition {
+} & SecretOptions): ToolDefinition {
+  checkSecretOptions(opts.name, opts);
   return {
     name: opts.name,
+    ...declaredFields(opts),
     description: withSecret(opts.description, opts.returnsSecret),
     annotations: { ...READ_ANNOTATIONS },
     inputSchema: opts.inputSchema as ToolDefinition['inputSchema'],
     async handler(client, args) {
       try {
-        return jsonResult(await client.get(opts.buildPath(args)));
+        return readResult(await getFor(client, opts.buildPath(args), opts, args), args);
       } catch (e) {
         return errorResult(e instanceof APIError ? e.message : (e as Error).message);
       }
@@ -256,11 +342,23 @@ export const IDEMPOTENCY_KEY_PROPERTY = Object.freeze({
     'connection with that same key.',
 });
 
-/** The note put before the result when the API replayed an earlier identical request. */
-export function replayNote(info: ReplayInfo): string {
+/**
+ * The note put before the result when the API replayed an earlier identical
+ * request. When the credentials go to files or links, `data` says so, and the
+ * note gives the next step for each one the replay does not have.
+ */
+export function replayNote(info: ReplayInfo, data?: unknown): string {
   const base =
     'Note: idempotent replay. The API answered with the stored result of an earlier identical request with ' +
     'the same Idempotency-Key; the operation ran once, not again.';
+  if (hasSecretDelivery(data)) {
+    const steps = pendingSteps(data.secretDelivery);
+    if (steps.length === 0) return base;
+    return (
+      `${base} A replay never carries the credential. If the first answer did not arrive, or its file or link ` +
+      `was lost: ${steps.join(' ')}`
+    );
+  }
   if (info.secretsOmittedOnReplay.length === 0) return base;
   return (
     `${base} secretsOmittedOnReplay: ${JSON.stringify(info.secretsOmittedOnReplay)}. Those secrets were shown ` +
@@ -277,15 +375,13 @@ function confirmProperty(safety: { kind: GatedKind; reason: string }) {
   };
 }
 
-export interface WriteToolOptions<S extends z.ZodTypeAny> {
+export interface WriteToolOptions<S extends z.ZodTypeAny> extends SecretOptions {
   name: string;
   /** Domain description only: what it does, ids, scope literal. NO safety phrasing (the factory adds it). */
   description: string;
   method: WriteMethod;
   /** The single safety classification; everything gate/annotation/wording related derives from it. */
   safety: Safety;
-  /** The result contains a live credential; names it for the SECURITY sentence. */
-  returnsSecret?: string;
   /** An input is a live credential; names it for the never-echo SECURITY sentence. */
   acceptsSecret?: string;
   /** zod schema for the caller's DOMAIN args (never `confirm`; the factory owns that). */
@@ -298,6 +394,11 @@ export interface WriteToolOptions<S extends z.ZodTypeAny> {
   buildBody?: (args: z.infer<S>) => unknown;
   /** Override result formatting (e.g. unwrap a returned credential). Default: jsonResult. */
   formatResult?: (data: unknown) => ToolCallResult;
+  /**
+   * What the credential is for, added when it was delivered as a file or a link
+   * (formatResult is not used then: there is no value to format).
+   */
+  aboutSecret?: (data: unknown) => string | undefined;
   /**
    * Extra request headers for this tool's one HTTP call. Additive over the
    * client's own Authorization/User-Agent/Content-Type, used ONLY by
@@ -342,6 +443,7 @@ export function writeTool<S extends z.ZodTypeAny>(
   if (safety.kind !== 'plain' && !safety.reason?.trim()) {
     throw new Error(`${opts.name}: a ${safety.kind} tool needs a non-empty safety reason`);
   }
+  checkSecretOptions(opts.name, opts);
   if (opts.idempotent && opts.method !== 'POST') {
     throw new Error(`${opts.name}: only a POST tool can be idempotent`);
   }
@@ -375,6 +477,7 @@ export function writeTool<S extends z.ZodTypeAny>(
 
   return {
     name: opts.name,
+    ...declaredFields(opts),
     description,
     inputSchema,
     annotations: {
@@ -426,6 +529,7 @@ export function writeTool<S extends z.ZodTypeAny>(
         // 4. Dispatch. An idempotent POST goes through the client's Idempotency-Key
         //    path (header, generated key, safe retry); the client itself refuses to
         //    send the header to a route outside idempotency.ts.
+        const secret = secretRequest(opts, parsed.data as Record<string, unknown>);
         let replay: ReplayInfo | undefined;
         const data =
           opts.idempotent && isIdempotentPostPath(path)
@@ -434,15 +538,20 @@ export function writeTool<S extends z.ZodTypeAny>(
                   key: idempotencyKey as string | undefined,
                   onReplay: (info) => { replay = info; },
                 },
+                ...(secret ? { secret } : {}),
               })
-            : await callMethod(client, opts.method, path, body, opts.extraHeaders);
-        let result = opts.formatResult ? opts.formatResult(data) : jsonResult(data);
+            : await callMethod(client, opts.method, path, body, opts.extraHeaders, secret);
+        let result = hasSecretDelivery(data)
+          ? deliveredResult(data, parsed.data as Record<string, unknown>, opts.aboutSecret?.(data))
+          : opts.formatResult
+            ? opts.formatResult(data)
+            : jsonResult(data);
         const problem = opts.checkResponse?.(parsed.data, data);
         if (problem !== undefined) {
           result = { content: [{ type: 'text', text: `Error: ${problem}` }, ...result.content], isError: true };
         }
         if (!replay) return result;
-        const note = opts.describeReplay?.(parsed.data, replay, data) ?? replayNote(replay);
+        const note = opts.describeReplay?.(parsed.data, replay, data) ?? replayNote(replay, data);
         return { ...result, content: [{ type: 'text', text: note }, ...result.content] };
       } catch (e) {
         if (e instanceof APIError) return errorResult(opts.describeApiError?.(e) ?? e.message);
@@ -458,16 +567,23 @@ function callMethod(
   path: string,
   body: unknown,
   extraHeaders?: Record<string, string>,
+  secret?: SecretRequest,
 ): Promise<unknown> {
   switch (method) {
     case 'POST':
-      return client.post(path, body, extraHeaders ? { headers: extraHeaders } : undefined);
+      return client.post(
+        path,
+        body,
+        extraHeaders || secret
+          ? { ...(extraHeaders ? { headers: extraHeaders } : {}), ...(secret ? { secret } : {}) }
+          : undefined,
+      );
     case 'PUT':
-      return client.put(path, body);
+      return client.put(path, body, secret);
     case 'PATCH':
-      return client.patch(path, body);
+      return client.patch(path, body, secret);
     case 'DELETE':
-      return client.delete(path);
+      return client.delete(path, secret);
   }
 }
 

@@ -217,8 +217,9 @@ export const createObjectStorageKey: ToolDefinition = writeTool({
     'Create an S3 access key for Object Storage. Requires scope services:write. name is your label ' +
     '(1-80 chars); buckets is "*" for every bucket in the account or a list of bucket ids from ' +
     'list_buckets; access is read or readwrite. Keys cannot be edited: to change the scope, create a new ' +
-    'key and revoke the old one. The result holds accessKeyId and secretAccessKey; the secret is shown ' +
-    'only this once.',
+    'key and revoke the old one. The result holds accessKeyId; secretAccessKey exists only in this one ' +
+    'answer and is delivered with it as a file or a one-time console link (in the result only when delivery ' +
+    'is inline).',
   method: 'POST',
   idempotent: true,
   safety: {
@@ -226,6 +227,8 @@ export const createObjectStorageKey: ToolDefinition = writeTool({
     reason: 'creates a new credential that can read (or read and write) the chosen buckets until it is revoked',
   },
   returnsSecret: 'the new key\'s secretAccessKey (shown only this once, never retrievable again)',
+  secretFields: ['secretAccessKey'],
+  secretKind: 's3-key',
   input: z
     .object({
       name: z.string().min(1).max(80),

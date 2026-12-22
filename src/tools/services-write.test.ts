@@ -29,6 +29,7 @@ import {
   setServiceTags,
   checkOrder,
 } from './services-write.js';
+import { setProxyCredentials } from './proxies-write.js';
 import { APIError, type RareCloudClient } from '../client.js';
 import type { ToolCallResult, ToolDefinition } from './types.js';
 
@@ -973,10 +974,10 @@ test('deploy_service: app is advertised as an optional string of at most 64 char
   assert.ok(!d.includes('—'));
 });
 
-test('deploy_service: the app description prefers your own rootPassword and says a lost generated one is lost for a web login', () => {
+test('deploy_service: the app description leaves the password to the API and says a lost one is lost for a web login', () => {
   const d = (deployService.inputSchema.properties as Record<string, { description?: string }>).app.description ?? '';
-  assert.match(d, /Prefer sending your own rootPassword/);
-  assert.match(d, /cannot be shown again/);
+  assert.match(d, /Leave rootPassword out: the API generates the password/);
+  assert.ok(!/your own rootPassword|generate one that/.test(d), d);
   // Only an app with a web login of its own keeps the lost password as its first password.
   assert.match(d, /web login of its own/);
   assert.ok(!/admin account/.test(d), d);
@@ -1078,7 +1079,7 @@ test('deploy_service: an order with app that comes back without appUrl is an err
   assert.equal(calls.length, 2);
 });
 
-test('deploy_service: a generated appPassword comes back in the result, and the description says to give it to the user once', async () => {
+test('deploy_service: a generated appPassword comes back in an inline result, and the description says to pass on where it was delivered', async () => {
   const { client } = appClient([APP_CARD], { ...APP_RESULT, appPassword: 'Gen3rated-pass-xyz' });
   const { rootPassword: _r, ...noPassword } = APP_ORDER;
   const result = await deployService.handler(client, { ...noPassword, confirm: true });
@@ -1086,10 +1087,25 @@ test('deploy_service: a generated appPassword comes back in the result, and the 
   assert.match(textOf(result), /"appPassword": "Gen3rated-pass-xyz"/);
   const d = deployService.description;
   assert.match(d, /appPassword is the only copy of the generated password/);
-  assert.match(d, /give it to the user once, together with appUrl and appLogin, and write it nowhere else/);
-  // The app sentence comes before the standard SECURITY sentence and says how they fit together.
+  assert.match(d, /pass on where it was delivered, together with appUrl and appLogin/);
   assert.ok(d.indexOf('appPassword is the only copy') < d.indexOf('SECURITY:'));
-  assert.match(d, /counts as the user explicitly asking/);
+});
+
+test('tools that take a password never tell the model to make one up or to ask for one in the chat', () => {
+  const texts: Record<string, string> = {
+    deploy_service: deployService.description,
+    'deploy_service rootPassword': (deployService.inputSchema.properties as Record<string, { description?: string }>).rootPassword.description ?? '',
+    reinstall_service: reinstallService.description,
+    set_service_password: setServicePassword.description,
+    reset_service_password: resetServicePassword.description,
+    set_proxy_credentials: setProxyCredentials.description,
+  };
+  for (const [name, d] of Object.entries(texts)) {
+    assert.match(d, /Never make (one up|up a password) and never ask the user for one in the chat/, name);
+    assert.match(d, /API (then )?generates? (it|one)|in the console/, name);
+  }
+  // Only a cloud VM gets a generated password on a reinstall: a legacy VPS order without one is refused.
+  assert.match(reinstallService.description, /on a cloud VM leave it out; a legacy VPS needs one/);
 });
 
 test('deploy_service: the description says what appPassword opens, by appLogin', () => {

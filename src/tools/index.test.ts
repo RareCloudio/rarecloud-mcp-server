@@ -786,6 +786,7 @@ const RETURNS_SECRET = [
   'get_proxy_request_list',
   'get_proxy_vpn_config',
   'get_residential_global_credentials',
+  'list_account_emails',
   'order_proxy',
   'regenerate_proxy_credentials',
   'reinstall_service',

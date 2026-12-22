@@ -113,15 +113,20 @@ export const getAccountActivity = readTool({
 
 export const listAccountEmails = readTool({
   name: 'list_account_emails',
-  description: 'List the emails WHMCS sent to this account (invoices, notices, password resets), newest first. Pass id to fetch a single message including its HTML body; page older results with offset. Use for "what emails did I get?" or to read one message.',
+  description: 'List the emails WHMCS sent to this account (invoices, notices, password resets), newest first. Pass id to fetch a single message with its HTML body, delivered as a file or a console link (in the result only when delivery is inline); page older results with offset. Use for "what emails did I get?" or to read one message.',
   inputSchema: {
     type: 'object',
     properties: {
-      id: { type: 'string', description: 'Fetch one email by its id from a previous list_account_emails call (returns its HTML body). Omit to list.' },
+      id: { type: 'string', description: 'Fetch one email by its id from a previous list_account_emails call (its date, subject and HTML body). Omit to list.' },
       offset: { type: 'integer', minimum: 0, description: 'Pagination offset into the list (default 0).' },
     },
     additionalProperties: false,
   },
+  // The delivery email of a server carries its root password, so every body is treated as a credential.
+  returnsSecret: 'the HTML body of the email when id is given (it can hold a password)',
+  secretFields: ['html'],
+  secretKind: 'email',
+  secretResource: 'id',
   buildPath: (args) => {
     const q = new URLSearchParams();
     if (args.offset !== undefined) q.set('offset', String(args.offset));

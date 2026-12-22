@@ -5,9 +5,10 @@
 
 import { z } from 'zod';
 import { type ToolCallResult, type ToolDefinition, jsonResult, errorResult } from './types.js';
-import { writeTool, encodeSegment, defineReadTool, formatZodError } from './factories.js';
+import { writeTool, encodeSegment, defineReadTool, formatZodError, replayNote } from './factories.js';
 import { APIError, type RareCloudClient } from '../client.js';
 import type { ReplayInfo } from '../idempotency.js';
+import { hasSecretDelivery, pendingSteps, type WithSecretDelivery } from '../secretDelivery.js';
 
 // --- cloud VM tags (the API's api/src/lib/services/vmTags.ts rules) ---------
 // At most 50 tags, each 1 to 60 characters, no `,` `/` or control characters,
@@ -308,8 +309,26 @@ const WEB_LOGIN_RECOVERY =
   'tell the user its password can then be recovered only on the server (SSH as root with the new root ' +
   "password, then the app's own reset steps) or by reinstalling the server with their approval.";
 
+/** What a new root password does for the app login whose first password was lost. */
+const NEW_ROOT_PASSWORD_EFFECT: Record<AppLoginKind, string> = {
+  web: `A new root password does not change that app login's password: ${WEB_LOGIN_RECOVERY}`,
+  root: "The page at appUrl takes the server's current root password, so a new one is enough to sign in again.",
+  none:
+    'A new root password is enough for an app whose login is root, or with no login (SSH as root). For an app ' +
+    `with a web login of its own, it does not change that login's password: ${WEB_LOGIN_RECOVERY}`,
+};
+
+/** True when an answer with files or links, or its replay, is about a generated appPassword. */
+function concernsAppPassword(data: WithSecretDelivery): boolean {
+  return data.secretDelivery.some((e) => e.fields?.includes('appPassword'));
+}
+
 /** The replay note for an app or generated-password order: what a lost appPassword or serverPassword means. */
 function appReplayNote(_args: DeployArgs, info: ReplayInfo, data: unknown): string | undefined {
+  if (hasSecretDelivery(data)) {
+    if (pendingSteps(data.secretDelivery).length === 0 || !concernsAppPassword(data)) return undefined;
+    return `${replayNote(info, data)} ${NEW_ROOT_PASSWORD_EFFECT[appLoginKind(data)]}`;
+  }
   if (info.secretsOmittedOnReplay.includes('serverPassword') && !info.secretsOmittedOnReplay.includes('appPassword')) {
     return (
       'Note: idempotent replay. The API answered with the stored result of an earlier identical request with ' +
@@ -347,19 +366,24 @@ function appReplayNote(_args: DeployArgs, info: ReplayInfo, data: unknown): stri
   }
 }
 
-/** After a generated appPassword, a note on what it opens, by appLogin (the CLI prints the same). */
-const APP_PASSWORD_NOTE: Record<AppLoginKind, string> = {
-  web:
-    "appPassword is the server's root password and the first password of the app login in appLogin. It is " +
-    'shown only once: give it to the user now, with appUrl and appLogin.',
+/** What a generated appPassword opens, by appLogin (the CLI prints the same). */
+const APP_PASSWORD_USE: Record<AppLoginKind, string> = {
+  web: "appPassword is the server's root password and the first password of the app login in appLogin.",
   root:
     "appPassword is the server's root password. appLogin root means the page at appUrl takes it; the app's " +
     'own secret (such as an API key or a database password) is made on the server and shown on that page, ' +
-    'never returned by the API. It is shown only once: give it to the user now, with appUrl.',
+    'never returned by the API.',
   none:
     "appPassword is the server's root password. A missing appLogin usually means the app has no login of its " +
     "own (SSH as root); if the plan card's apps[].login or get_service app.login names a web login (not root), this is also that " +
-    "login's first password. It is shown only once: give it to the user now, with appUrl.",
+    "login's first password.",
+};
+
+/** The same, for a value in the result itself (inline delivery). */
+const APP_PASSWORD_NOTE: Record<AppLoginKind, string> = {
+  web: `${APP_PASSWORD_USE.web} It is shown only once: give it to the user now, with appUrl and appLogin.`,
+  root: `${APP_PASSWORD_USE.root} It is shown only once: give it to the user now, with appUrl.`,
+  none: `${APP_PASSWORD_USE.none} It is shown only once: give it to the user now, with appUrl.`,
 };
 
 const SERVER_PASSWORD_NOTE =
@@ -368,6 +392,20 @@ const SERVER_PASSWORD_NOTE =
 
 const PASSWORD_WARNING_SUFFIX =
   ' The server may not accept this password (see warning); offer set_service_password.';
+
+/** What a password that went to a file or a link is for: the note next to it, without the value. */
+function aboutDeployPassword(data: unknown): string | undefined {
+  if (!hasSecretDelivery(data)) return undefined;
+  const warning = (data as { warning?: unknown }).warning;
+  return [
+    concernsAppPassword(data) ? APP_PASSWORD_USE[appLoginKind(data)] : '',
+    typeof warning === 'string' && warning.trim() !== ''
+      ? "The server may not accept this password (see warning): the user can set a new one on the server's page in the console."
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
 /** The order answer as JSON, then (only when it carries a generated appPassword or serverPassword) a short note. */
 function deployResult(data: unknown): ToolCallResult {
@@ -410,14 +448,15 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
   rootPassword: {
     type: 'string',
     description:
-      'Root password for the new server; a secret, never echoed or logged. With app it must have 10 to 64 ' +
+      'Root password for the new server; a secret, never echoed or logged. Leave it out: the API then generates ' +
+      'one and delivers it safely. Never make one up and never ask the user for one in the chat. With app it must have 10 to 64 ' +
       'characters with at least one uppercase letter, one digit, and a lowercase letter or one of ! # $ % * ? @ ^ _, printable ASCII only (unaccented letters, ' +
       'digits and symbols), no spaces, and none of the characters & < > " \' \\ or backtick. With app it is also ' +
       "the first password of the app's own web login (appLogin a username or an email); when the card's login " +
       "(appLogin in the answer) is root it opens a page on the server instead, and that page shows the app's own secret (such as Qdrant's API " +
       "key or PostgreSQL's database password), which is made on the server; with no app login (Docker) it is only " +
       "the root password. Without it an app order generates " +
-      'one and returns it once as appPassword.',
+      'one, delivered once as appPassword.',
   },
   k8sVersion: { type: 'string', description: 'cloud-k8s: version from list_kubernetes_versions.' },
   machineType: { type: 'string' },
@@ -454,10 +493,10 @@ export const DEPLOY_PROPERTIES: Record<string, unknown> = {
       'Legacy VPS (category server) only: install a one-click app at first boot, by name. Send apps[].name ' +
       'from list_catalog_listings for that plan (e.g. nextcloud, n8n-pro); the label or slug also work. The ' +
       'server gets its own name and HTTPS address (appUrl), so no hostname is needed; it installs on the ' +
-      "plan's Ubuntu 24.04. Prefer sending your own rootPassword: generate one that meets its rules and give " +
-      'it to the user once, the same way as appPassword. A retry with the same Idempotency-Key is a replay, a ' +
-      'replay never returns a generated password, and one lost that way cannot be shown again; for an app with ' +
-      'a web login of its own, a root password reset does not bring it back for that login. A name this plan does not offer is refused with INVALID_PARAM (field app) listing the ' +
+      "plan's Ubuntu 24.04. Leave rootPassword out: the API generates the password and delivers it as " +
+      'appPassword. A retry with the same Idempotency-Key is a replay, and a replay never returns a generated ' +
+      'password; for an app with a web login of its own, a root password reset does not bring a lost one back ' +
+      'for that login. A name this plan does not offer is refused with INVALID_PARAM (field app) listing the ' +
       "plan's app names; a plan below the app's minimums and a rootPassword the app would refuse are refused " +
       'with INVALID_PARAM too. check_order runs the same checks and orders nothing; the OS is checked only ' +
       "when the order is placed. Before the order the tool reads the plan's card and refuses, with nothing " +
@@ -480,9 +519,13 @@ export const deployService: ToolDefinition = writeTool({
     `order will be accepted. Outbound TCP port 25 is blocked on new cloud VMs (see get_service_smtp); if the account's Private network firewall allows port 25, a cloud-vm deploy answers 409 SMTP_EGRESS_NOT_APPROVED. For a cloud VM deployed without rootPassword, the result includes a one-time ` +
     `consolePassword. ` +
     `For a plain Windows legacy VPS (no app) ordered without rootPassword, the result carries a one-time ` +
-    `serverPassword (omitted on idempotent replay; give it to the user once and write it nowhere else, or ` +
-    `set a new one with set_service_password). A legacy VPS order may also carry an optional warning when ` +
-    `the server built before its root password could be confirmed (set a new one with set_service_password). ` +
+    `serverPassword (omitted on idempotent replay). Never make up a password and never ask the user for one in ` +
+    `the chat: leave rootPassword out and the API generates it, or send the user to the console to order there. ` +
+    `A generated password is delivered as a file path or a one-time console link in secretDelivery, never as ` +
+    `text for the chat: pass that on (only with inline delivery is the value in the result, to give to the user ` +
+    `once). A legacy VPS order may also carry an optional warning when the server built before its root password ` +
+    `could be confirmed (the user can set a new one on the server's page in the console; set_service_password ` +
+    `sets one the user already gave you). ` +
     `One-click app on a legacy VPS: order category server with \`app\` (see that field). The result carries ` +
     `hostname, appUrl, appLogin and, only when the order generated the password (no rootPassword sent), ` +
     `appPassword. appPassword is the only copy of the generated password, never returned again: the server's ` +
@@ -491,9 +534,8 @@ export const deployService: ToolDefinition = writeTool({
     `(such as Qdrant's API key or PostgreSQL's database password) is made on the server and shown on that ` +
     `page, never returned by the API. No appLogin usually means no app login (e.g. Docker, SSH as root); the ` +
     `plan card's apps[].login or get_service app.login settles it. The result adds a short ` +
-    `note after the answer saying which case applies. The user needs appPassword to sign in: give it to the ` +
-    `user once, together with appUrl and appLogin, and write it nowhere else. A request to set up the app ` +
-    `counts as the user explicitly asking for it under the SECURITY sentence below. Then poll get_service ` +
+    `note after the answer saying which case applies. The user needs appPassword to sign in: pass on where it ` +
+    `was delivered, together with appUrl and appLogin. Then poll get_service ` +
     `every 10 to 15 s until app.status is ready, and sign in at appUrl. An order with app whose answer has no appUrl comes back as an error ` +
     `result: the service was ordered without the app. ` +
     `For category cloud-loadbalancer the call returns status "provisioning" with serviceId as soon as the ` +
@@ -505,6 +547,8 @@ export const deployService: ToolDefinition = writeTool({
     reason: "places a real order and provisions billable infrastructure, charged to the account",
   },
   returnsSecret: "the new server's console/root password (consolePassword), a Windows VPS's generated serverPassword, or a one-click app's generated appPassword",
+  secretFields: ['consolePassword', 'appPassword', 'serverPassword'],
+  secretKind: { consolePassword: 'vm-password', appPassword: 'app-password', serverPassword: 'server-password' },
   input: deployInput,
   inputSchema: {
     type: 'object',
@@ -516,6 +560,7 @@ export const deployService: ToolDefinition = writeTool({
   buildBody: (a) => a, // whole validated body; the API validates per family again
   beforeRequest: appGuard,
   formatResult: deployResult,
+  aboutSecret: aboutDeployPassword,
   checkResponse: appMissingFromOrder,
   describeReplay: appReplayNote,
 });
@@ -857,11 +902,17 @@ export const unmountServiceIso: ToolDefinition = writeTool({
   buildPath: (a) => `/v1/services/${encodeSegment(a.service_id, 'service_id')}/iso`,
 });
 
+// set_service_password and reset_service_password need a password and the API
+// makes none up for them, so the model is told where a new one is set instead.
+const PASSWORD_FROM_THE_USER =
+  "Never make up a password and never ask the user for one in the chat: send the user to the server's page in " +
+  'the console to set a new one there. Use this tool only with a password the user already gave you.';
+
 export const setServicePassword: ToolDefinition = writeTool({
   name: 'set_service_password',
   description:
     `Set the root/administrator password of a legacy VPS service. Requires scope services:write. For a ` +
-    `cloud VM use reset_service_password. service_id comes from list_services.`,
+    `cloud VM use reset_service_password. ${PASSWORD_FROM_THE_USER} service_id comes from list_services.`,
   method: 'POST',
   safety: {
     kind: 'disruptive',
@@ -969,8 +1020,10 @@ export const reinstallService: ToolDefinition = writeTool({
     `an OS template/image slug from list_os_templates (for this service) or list_images. password and ` +
     `sshPublicKey are optional (sshPublicKey only applies to a cloud VM). userData is optional and cloud VM ` +
     `only; it is not kept from an earlier deploy or reinstall, so send it again if the rebuilt VM needs it. ` +
-    `For a cloud VM reinstalled without a password, the result includes a one-time consolePassword. service_id comes from ` +
-    `list_services. For a cloud VM, take a snapshot first with create_snapshot: restore_snapshot is the ` +
+    `For a cloud VM reinstalled without a password, the API generates one, the one-time consolePassword, and the ` +
+    `result says where it was delivered. Never make up a password and never ask the user for one in the chat: on ` +
+    `a cloud VM leave it out; a legacy VPS needs one, so send the user to the server's page in the console to ` +
+    `reinstall it there. service_id comes from list_services. For a cloud VM, take a snapshot first with create_snapshot: restore_snapshot is the ` +
     `undo.`,
   method: 'POST',
   idempotent: true,
@@ -979,6 +1032,9 @@ export const reinstallService: ToolDefinition = writeTool({
     reason: "wipes the server's disk and reinstalls the operating system; all data on it is lost",
   },
   returnsSecret: "the one-time consolePassword root password (cloud VM, when no password was supplied)",
+  secretFields: ['consolePassword'],
+  secretKind: 'vm-password',
+  secretResource: 'service_id',
   input: z
     .object({
       service_id: z.string().min(1),
@@ -993,7 +1049,7 @@ export const reinstallService: ToolDefinition = writeTool({
     properties: {
       service_id: { type: 'string', description: 'Service ID from list_services.' },
       imageId: { type: 'string', maxLength: 128, description: 'OS template/image slug (see list_os_templates or list_images).' },
-      password: { type: 'string', minLength: 8, maxLength: 128, description: 'Optional root password for the rebuilt server (8–128 chars). Never echoed or logged.' },
+      password: { type: 'string', minLength: 8, maxLength: 128, description: 'Optional root password for the rebuilt server (8-128 chars); leave it out on a cloud VM and the API generates one. Never echoed or logged.' },
       sshPublicKey: { type: 'string', maxLength: 4096, description: 'Optional inline SSH public key to install for root (cloud VM only).' },
       userData: reinstallUserDataJsonSchema,
     },
@@ -1016,8 +1072,8 @@ export const resetServicePassword: ToolDefinition = writeTool({
     `Reset the root password on a RUNNING cloud VM (UUID service_id) live via qemu-guest-agent; the VM ` +
     `keeps running and keeps its data (this is NOT a reboot or rebuild). Requires scope services:write. ` +
     `CLOUD VM ONLY: a legacy VPS (numeric service_id) is rejected; use set_service_password for that. You ` +
-    `supply the new password (8-128 chars); the response does not return it. service_id comes from ` +
-    `list_services.`,
+    `supply the new password (8-128 chars); the response does not return it. ${PASSWORD_FROM_THE_USER} ` +
+    `service_id comes from list_services.`,
   method: 'POST',
   idempotent: true,
   safety: {

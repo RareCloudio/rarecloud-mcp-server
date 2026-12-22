@@ -29,6 +29,11 @@ export interface ToolDefinition {
     additionalProperties?: boolean;
   };
   annotations: ToolAnnotations;
+  /**
+   * A tool that returns a credential: where it is in the API's answer, as paths
+   * under `data`. Not sent to the MCP client; the API's contract test reads it.
+   */
+  secretFields?: readonly string[];
   handler: (
     client: RareCloudClient,
     args: Record<string, unknown>,

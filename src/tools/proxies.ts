@@ -119,6 +119,9 @@ export const getProxyList = readTool({
     'The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   returnsSecret: 'the proxy endpoints with their usernames and passwords',
+  secretFields: ['proxies[].password', 'proxies[].rotationUrl'],
+  secretKind: 'proxy-list',
+  secretResource: 'id',
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/proxy-list`,
 });
 
@@ -128,6 +131,9 @@ export const getProxyAuth = readTool({
     'Get the authentication settings for a proxy service: the auth method, the proxy credentials (null when the service is IP-authenticated only), the IP whitelist, and the caller\'s detected IP. Use to see how the service authenticates before adding a whitelisted IP or switching auth mode. Read-only; change it with set_proxy_auth_method, set_proxy_credentials, add_proxy_whitelisted_ip and remove_proxy_whitelisted_ip. The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   returnsSecret: 'the proxy username and password (null for IP-only services)',
+  secretFields: ['credentials.password', 'password'],
+  secretKind: 'proxy-credentials',
+  secretResource: 'id',
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/auth`,
 });
 
@@ -156,6 +162,9 @@ export const getProxyRequestList = readTool({
   description:
     'List the live proxy endpoints and credentials (ip, port, username, password) for one proxy-request on a GB Residential bucket. Use to fetch the endpoints for a specific country/rotation group; for ISP fixed-IP plans use get_proxy_list instead. The id (a GB Residential service) comes from list_proxies and the request_id from list_proxy_requests.',
   returnsSecret: 'the proxy endpoints with their usernames and passwords',
+  secretFields: ['proxies[].password'],
+  secretKind: 'proxy-list',
+  secretResource: 'id',
   inputSchema: {
     type: 'object',
     properties: {

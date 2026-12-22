@@ -253,7 +253,8 @@ export const createClusterKubeconfig: ToolDefinition = writeTool({
     `Create a LONG-LIVED, revocable kubeconfig credential (a per-credential ServiceAccount) for a managed ` +
     `Kubernetes cluster, for standing automation (CI, GitOps). Requires scope services:write. role=admin ` +
     `(cluster-admin) or view (read-only); optional ttl is one of 30d, 90d, 1y, never (default 90d; ` +
-    `"never" mints a 10-year token). Returns the raw kubeconfig YAML as a text block. service_id comes ` +
+    `"never" mints a 10-year token). Returns the credential's id and the path or console link of its ` +
+    `kubeconfig (only the raw YAML when delivery is inline). service_id comes ` +
     `from list_services (a cloud-k8s service). Revoke later with revoke_cluster_kubeconfig.`,
   method: 'POST',
   idempotent: true,
@@ -262,6 +263,9 @@ export const createClusterKubeconfig: ToolDefinition = writeTool({
     reason: "mints a long-lived credential (cluster-admin when role is admin) that stays valid until it is revoked or expires; ttl \"never\" means 10 years",
   },
   returnsSecret: "a kubeconfig YAML embedding a bearer token",
+  secretFields: ['kubeconfig'],
+  secretKind: 'kubeconfig',
+  secretResource: 'service_id',
   input: z
     .object({
       service_id: z.string().min(1),

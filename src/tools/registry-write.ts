@@ -67,7 +67,8 @@ const DNS_1123_LABEL_RE = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 // CR-12: the minted secret is shown exactly once, right here. Appended after
 // the JSON payload (which already contains it once) rather than folded into
 // jsonResult, so the secret's single appearance is easy to verify in tests
-// and the warning reads as a distinct, non-repeating line.
+// and the warning reads as a distinct, non-repeating line. Inline delivery
+// only: a secret that went to a file or a link is not "above".
 const SECRET_WARNING =
   'WARNING: the secret above is shown ONLY in this response and can never be retrieved again. ' +
   'Save or relay it now. Do not display it again after this turn, and never write it to a log.';
@@ -232,6 +233,8 @@ export const createRegistryCredential: ToolDefinition = writeTool({
     reason: 'creates a new credential that can pull (or pull and push) every repository in the registry until it is revoked or expires',
   },
   returnsSecret: 'the credential secret (the docker login password)',
+  secretFields: ['secret'],
+  secretKind: 'registry-credential',
   input: z
     .object({
       name: z
@@ -553,6 +556,8 @@ export const createRegistryKubernetesManifest: ToolDefinition = writeTool({
     reason: 'creates a new registry credential that can pull (or pull and push) every repository until it is revoked or expires',
   },
   returnsSecret: 'a new registry credential secret, also embedded in the Secret manifest',
+  secretFields: ['manifest', 'secret'],
+  secretKind: 'registry-manifest',
   input: z
     .object({
       scope: z.enum(['pull', 'push']).optional(),

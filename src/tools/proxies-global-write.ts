@@ -582,6 +582,9 @@ export const regenerateProxyCredentials: ToolDefinition = writeTool({
     reason: 'replaces the mobile proxy username and password immediately; clients using the old credentials stop working',
   },
   returnsSecret: 'the new mobile proxy username and password',
+  secretFields: ['credentials.password', 'password'],
+  secretKind: 'proxy-credentials',
+  secretResource: 'id',
   input: z.object({ id: z.string().min(1) }).strict(),
   inputSchema: {
     type: 'object',

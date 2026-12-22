@@ -6,13 +6,15 @@
 // Two of these tools return a LIVE credential. The API delivers it inside a
 // JSON envelope ({ kubeconfig: "<YAML>", ... }) — verified against
 // openapi.json — so there's no raw text/plain transport to special-case on the
-// client. These handlers unwrap `data.kubeconfig` and emit the YAML verbatim
-// as a plain-text block (textResult), so the agent can hand it straight to
-// kubectl instead of a JSON-wrapped object.
+// client. With file or link delivery the client has already taken the kubeconfig
+// out and `secretDelivery` says where it is. With inline delivery these handlers
+// unwrap `data.kubeconfig` and emit the YAML verbatim as a plain-text block
+// (textResult) instead of a JSON-wrapped object.
 
 import { APIError } from '../client.js';
 import { type ToolDefinition, textResult, errorResult } from './types.js';
-import { readTool, encodeSegment, defineReadTool } from './factories.js';
+import { hasSecretDelivery } from '../secretDelivery.js';
+import { readTool, encodeSegment, defineReadTool, deliveredResult } from './factories.js';
 
 // service_id-scoped detail reads that return JSON as-is.
 const serviceIdSchema = {
@@ -67,24 +69,30 @@ function kubeconfigYaml(data: unknown): string | null {
 export const getClusterKubeconfig: ToolDefinition = defineReadTool({
   name: 'get_cluster_kubeconfig',
   description:
-    'Fetch a SHORT-LIVED admin kubeconfig for a managed Kubernetes cluster: a freshly-minted cluster-admin credential that expires within hours and leaves NO standing credential behind. Prefer this for one-off, interactive kubectl access. For standing automation that must keep working, use a long-lived credential instead (list_cluster_kubeconfigs + download_cluster_kubeconfig). Returns the raw kubeconfig YAML as a text block. The service_id comes from list_services (a cloud-k8s service).',
+    'Fetch a SHORT-LIVED admin kubeconfig for a managed Kubernetes cluster: a freshly-minted cluster-admin credential that expires within hours and leaves NO standing credential behind. Prefer this for one-off, interactive kubectl access. For standing automation that must keep working, use a long-lived credential instead (list_cluster_kubeconfigs + download_cluster_kubeconfig). Returns the path or console link of the kubeconfig (its raw YAML only when delivery is inline). The service_id comes from list_services (a cloud-k8s service).',
   inputSchema: serviceIdSchema,
-  async handler(client, args) {
+  async handler(client, args, secret) {
     try {
       const seg = encodeSegment(args.service_id, 'service_id');
-      const data = await client.get(`/v1/services/${seg}/kubeconfig`);
+      const data = await client.get(`/v1/services/${seg}/kubeconfig`, undefined, undefined, secret);
+      if (hasSecretDelivery(data)) return deliveredResult(data, args);
       const yaml = kubeconfigYaml(data);
       return yaml === null ? errorResult('API returned no kubeconfig') : textResult(yaml);
     } catch (e) {
       return errorResult(e instanceof APIError ? e.message : (e as Error).message);
     }
   },
-}, { returnsSecret: 'a kubeconfig YAML embedding a bearer token that grants cluster-admin' });
+}, {
+  returnsSecret: 'a kubeconfig YAML embedding a bearer token that grants cluster-admin',
+  secretFields: ['kubeconfig'],
+  secretKind: 'kubeconfig',
+  secretResource: 'service_id',
+});
 
 export const downloadClusterKubeconfig: ToolDefinition = defineReadTool({
   name: 'download_cluster_kubeconfig',
   description:
-    'Re-download a LONG-LIVED kubeconfig credential for a managed Kubernetes cluster by its credential id: a revocable, per-credential ServiceAccount kubeconfig for standing automation that must keep working (unlike the short-lived admin config from get_cluster_kubeconfig). Works for ACTIVE credentials only; revoked or expired credentials return an error. Returns the raw kubeconfig YAML as a text block. service_id comes from list_services (a cloud-k8s service); credential_id comes from list_cluster_kubeconfigs.',
+    'Re-download a LONG-LIVED kubeconfig credential for a managed Kubernetes cluster by its credential id: a revocable, per-credential ServiceAccount kubeconfig for standing automation that must keep working (unlike the short-lived admin config from get_cluster_kubeconfig). Works for ACTIVE credentials only; revoked or expired credentials return an error. Returns the path or console link of the kubeconfig (its raw YAML only when delivery is inline). service_id comes from list_services (a cloud-k8s service); credential_id comes from list_cluster_kubeconfigs.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -94,17 +102,26 @@ export const downloadClusterKubeconfig: ToolDefinition = defineReadTool({
     required: ['service_id', 'credential_id'],
     additionalProperties: false,
   },
-  async handler(client, args) {
+  async handler(client, args, secret) {
     try {
       const seg = encodeSegment(args.service_id, 'service_id');
       const credSeg = encodeSegment(args.credential_id, 'credential_id');
       const data = await client.get(
         `/v1/services/${seg}/kubeconfigs/${credSeg}/download`,
+        undefined,
+        undefined,
+        secret,
       );
+      if (hasSecretDelivery(data)) return deliveredResult(data, args);
       const yaml = kubeconfigYaml(data);
       return yaml === null ? errorResult('API returned no kubeconfig') : textResult(yaml);
     } catch (e) {
       return errorResult(e instanceof APIError ? e.message : (e as Error).message);
     }
   },
-}, { returnsSecret: 'a kubeconfig YAML embedding a bearer token' });
+}, {
+  returnsSecret: 'a kubeconfig YAML embedding a bearer token',
+  secretFields: ['kubeconfig'],
+  secretKind: 'kubeconfig',
+  secretResource: 'credential_id',
+});

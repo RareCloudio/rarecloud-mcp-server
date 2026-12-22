@@ -357,6 +357,7 @@ test('writeTool: returnsSecret appends the standard SECURITY sentence before Saf
     method: 'POST',
     safety: { kind: 'plain' },
     returnsSecret: 'the magic token',
+    secretFields: ['token'],
     input: z.object({}).strict(),
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     buildPath: () => '/v1/x',
@@ -437,14 +438,15 @@ test('read factories + defineReadTool: every read carries the read-only annotati
 
 test('read factories + defineReadTool: returnsSecret appends the standard SECURITY sentence once', () => {
   const s = secretSentence('the token');
-  const list = readList('list_x', '/v1/x', 'List x.', { returnsSecret: 'the token' });
-  const one = readOne('get_x', '/v1/x', 'Get x.', 'id', { returnsSecret: 'the token' });
+  const list = readList('list_x', '/v1/x', 'List x.', { returnsSecret: 'the token', secretFields: ['token'] });
+  const one = readOne('get_x', '/v1/x', 'Get x.', 'id', { returnsSecret: 'the token', secretFields: ['token'] });
   const tool = readTool({
     name: 'find_x',
     description: 'Find x.',
     inputSchema: { type: 'object', properties: {} },
     buildPath: () => '/v1/x',
     returnsSecret: 'the token',
+    secretFields: ['token'],
   });
   const hand = defineReadTool(
     {
@@ -453,10 +455,11 @@ test('read factories + defineReadTool: returnsSecret appends the standard SECURI
       inputSchema: { type: 'object', properties: {} },
       handler: async () => textResult('ok'),
     },
-    { returnsSecret: 'the token' },
+    { returnsSecret: 'the token', secretFields: ['token'] },
   );
   for (const t of [list, one, tool, hand]) {
     assert.equal(t.description.split(s).length - 1, 1, t.name);
+    assert.deepEqual(t.secretFields, ['token'], t.name);
   }
 });
 
@@ -738,4 +741,25 @@ test('writeTool: omitting extraHeaders passes undefined as the 3rd argument (unc
   });
   await tool.handler(client, {});
   assert.deepEqual(calls, [{ opts: undefined }]);
+});
+
+// A tool that says it returns a credential but not where would show it: nothing
+// could take the value out. Every factory refuses to make one.
+test('every factory refuses returnsSecret without secretFields', () => {
+  const inputSchema = { type: 'object' as const, properties: {} };
+  for (const secretFields of [undefined, []]) {
+    const secret = { returnsSecret: 'the token', secretFields };
+    const makers: Record<string, () => unknown> = {
+      readList: () => readList('leaky', '/v1/x', 'X.', secret),
+      readOne: () => readOne('leaky', '/v1/x', 'X.', 'id', secret),
+      readTool: () => readTool({ name: 'leaky', description: 'X.', inputSchema, buildPath: () => '/v1/x', ...secret }),
+      defineReadTool: () => defineReadTool({ name: 'leaky', description: 'X.', inputSchema, handler: async () => textResult('') }, secret),
+      writeTool: () =>
+        writeTool({
+          name: 'leaky', description: 'X.', method: 'POST', safety: { kind: 'plain' }, input: z.object({}).strict(),
+          inputSchema, buildPath: () => '/v1/x', ...secret,
+        }),
+    };
+    for (const [name, make] of Object.entries(makers)) assert.throws(make, /leaky.*secretFields/, name);
+  }
 });

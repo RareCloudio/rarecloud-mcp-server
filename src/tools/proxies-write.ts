@@ -193,6 +193,8 @@ export const orderProxy: ToolDefinition = writeTool({
     reason: 'places a charged order for a new proxy plan',
   },
   returnsSecret: 'the new proxy endpoints with their usernames and passwords (ISP plans)',
+  secretFields: ['proxies[].password'],
+  secretKind: 'proxy-list',
   input: orderProxyInput,
   inputSchema: {
     type: 'object',
@@ -473,7 +475,9 @@ export const setProxyCredentials: ToolDefinition = writeTool({
     `Set a proxy service's username/password credentials. Requires scope services:write (${SCOPE_NOTE}). ` +
     `Works for ISP and GB Residential services (GB Residential changes only the password) and mobile ` +
     `non-VPN lines. username and password are 1-64 chars each; the response does not return them. See ` +
-    `set_proxy_auth_method to also switch the auth method itself. id comes from list_proxies.`,
+    `set_proxy_auth_method to also switch the auth method itself. Never make up a password and never ask the ` +
+    `user for one in the chat: on a mobile non-VPN line regenerate_proxy_credentials lets the API generate it, ` +
+    `otherwise send the user to the proxy's page in the console to set it there. id comes from list_proxies.`,
   method: 'PUT',
   safety: {
     kind: 'disruptive',

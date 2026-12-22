@@ -10,7 +10,7 @@
 import { z } from 'zod';
 import { APIError } from '../client.js';
 import { type ToolDefinition, jsonResult, textResult, errorResult } from './types.js';
-import { readList, readTool, defineReadTool, encodeSegment, formatZodError } from './factories.js';
+import { readList, readTool, defineReadTool, deliveredResult, encodeSegment, formatZodError } from './factories.js';
 
 const COUNTRY_RE = /^[A-Za-z]{2}$/;
 const RG_GEO_SLUG_RE = /^[A-Za-z0-9_]{1,64}$/;
@@ -430,6 +430,9 @@ export const getResidentialGlobalCredentials = readTool({
     additionalProperties: false,
   },
   returnsSecret: 'the Residential Proxies Global gateway username and password',
+  secretFields: ['password'],
+  secretKind: 'proxy-credentials',
+  secretResource: 'id',
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/credentials`,
 });
 
@@ -487,7 +490,8 @@ export const getProxyVpnConfig: ToolDefinition = defineReadTool(
     name: 'get_proxy_vpn_config',
     description:
       'Download the plain-text OpenVPN (.ovpn) or WireGuard (.conf) configuration file for a legacy mobile VPN ' +
-      '(mobile-vpn) proxy line, returned verbatim. Answers 404 while the config is still being prepared. ' +
+      '(mobile-vpn) proxy line. Returns its path or console link (the file verbatim only when delivery is ' +
+      'inline). Answers 404 while the config is still being prepared. ' +
       'Legacy mobile-vpn lines only. The id comes from list_proxies.',
     inputSchema: {
       type: 'object',
@@ -497,21 +501,26 @@ export const getProxyVpnConfig: ToolDefinition = defineReadTool(
       required: ['id'],
       additionalProperties: false,
     },
-    async handler(client, args) {
+    async handler(client, args, secret) {
       const parsed = getProxyVpnConfigInput.safeParse(args);
       if (!parsed.success) {
         return errorResult(`Invalid input for get_proxy_vpn_config: ${formatZodError(parsed.error)}`);
       }
       try {
         const seg = encodeSegment(parsed.data.id, 'id');
-        const text = await client.getText(`/v1/proxies/${seg}/vpn-config`);
-        return textResult(text);
+        const answer = await client.getSecretText(`/v1/proxies/${seg}/vpn-config`, secret!);
+        return 'text' in answer ? textResult(answer.text) : deliveredResult(answer.data, args);
       } catch (e) {
         return errorResult(e instanceof APIError ? e.message : (e as Error).message);
       }
     },
   },
-  { returnsSecret: 'the VPN configuration file with embedded credentials and keys' },
+  {
+    returnsSecret: 'the VPN configuration file with embedded credentials and keys',
+    secretFields: [''], // the whole plain-text body
+    secretKind: 'vpn-config',
+    secretResource: 'id',
+  },
 );
 
 export const listProxyTags = readList(
