@@ -110,17 +110,18 @@ export const getProxyList = readTool({
     'List the live proxy endpoints and credentials (ip, port, username, password) for an active proxy service: ' +
     'direct endpoints for ISP Proxies Global (isp-global) and legacy US ISP (residential-isp) plans, and live ' +
     'mobile endpoints on 4G and Multi-SIM mobile lines. Eligible active 4G mobile (mobile-4g) lines also include ' +
-    'a private branded rotationUrl (GET this link for instant on-demand IP rotation, 60-second minimum cooldown ' +
-    'per line; treat it like a password because anyone holding it can trigger a rotation and regenerating proxy ' +
-    'credentials does not revoke it) alongside optional branded statusUrl (current IP check link). Multi-SIM ' +
-    '(mobile-multisim) lines rotate automatically from a pool and never include rotationUrl. Legacy mobile VPN ' +
-    '(mobile-vpn) lines connect via their VPN config file (download with get_proxy_vpn_config) rather than ' +
-    'host:port, so get_proxy_list returns only statusUrl (if present) and may return an empty list. For ' +
+    'a private branded rotationUrl (an unauthenticated GET link for instant on-demand IP rotation, 60-second ' +
+    'minimum cooldown per line; treat it like a password because anyone holding it can trigger a rotation and ' +
+    'regenerating proxy credentials may not revoke it - the link is for the user\'s own tools; do not fetch it ' +
+    'yourself, call rotate_proxy to rotate) alongside optional branded statusUrl (current IP check link). ' +
+    'Multi-SIM (mobile-multisim) lines rotate automatically from a pool and never include rotationUrl. Legacy ' +
+    'mobile VPN (mobile-vpn) lines connect via their VPN config file (download with get_proxy_vpn_config) rather ' +
+    'than host:port, so get_proxy_list returns only statusUrl (if present) and may return an empty list. For ' +
     'Residential Proxies Global (residential-global), use get_residential_global_credentials instead. For a ' +
     'legacy GB Residential bucket the endpoints live under its proxy-requests instead (use list_proxy_requests + ' +
     'get_proxy_request_list). The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
-  returnsSecret: 'the proxy endpoints with their usernames, passwords, and any private rotationUrl bearer links',
+  returnsSecret: 'the proxy endpoints with their usernames, passwords, and any private rotationUrl / statusUrl bearer links',
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/proxy-list`,
 });
 
@@ -176,7 +177,7 @@ export const getProxyRequestList = readTool({
 //   GET  /v1/proxies/{id}/bandwidth               (services:read; GB Residential only)
 //   POST /v1/proxies/{id}/check                   (services:read; any kind)
 //   GET  /v1/proxies/{id}/replacements/locations  (services:read; ISP only)
-//   GET  /v1/proxies/{id}/auto-rotation           (services:read; mobile only, retires 2026-12-10 10:00 UTC)
+//   GET  /v1/proxies/{id}/auto-rotation           (services:read; mobile only, retired 2026-12-10 10:00 UTC)
 //   GET  /v1/proxies/{id}/ip-schedule             (services:read; mobile-4g and mobile-vpn)
 
 export const getProxyBandwidth = readTool({

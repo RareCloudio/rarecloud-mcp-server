@@ -727,7 +727,9 @@ export const setProxyAutoRotation: ToolDefinition = writeTool({
 // from Idempotency-Key (it creates and charges nothing), so no idempotency_key.
 
 const describeRotateError = (e: APIError): string =>
-  e.retryAfterSeconds !== undefined ? `${e.message} Retry after ${e.retryAfterSeconds}s.` : e.message;
+  e.code === 'RATE_LIMITED' && e.retryAfterSeconds !== undefined
+    ? `${e.message} Retry after ${e.retryAfterSeconds}s.`
+    : e.message;
 
 export const rotateProxy: ToolDefinition = writeTool({
   name: 'rotate_proxy',
@@ -735,13 +737,15 @@ export const rotateProxy: ToolDefinition = writeTool({
     `Trigger an instant on-demand IP rotation on an eligible active 4G mobile proxy line (mobile-4g). Works ` +
     `alongside Managed Rotation and daily schedules configured via get_proxy_ip_schedule / ` +
     `set_proxy_ip_schedule. Enforces a 60-second minimum cooldown per line plus per-line, per-account, and ` +
-    `platform rate limits (answers 429 RATE_LIMITED with Retry-After). Concurrent rotations serialize upstream ` +
-    `and a single call may take up to ~40 seconds (or longer under load). Only new connections switch to the ` +
+    `platform rate limits (answers 429 RATE_LIMITED with Retry-After; do not call in parallel for the same ` +
+    `line). A single call may take up to ~40 seconds (or longer under load). Only new connections switch to the ` +
     `fresh IP; existing open connections keep their current route until closed. Requires scope services:write ` +
-    `(${SCOPE_NOTE}). Eligible active mobile-4g lines only: Multi-SIM (mobile-multisim) and ineligible lines ` +
-    `answer 409 ROTATION_MANAGED, and non-mobile proxies answer 400 INVALID_PARAM. Nothing is charged. Answers ` +
-    `{ rotated: true, previousIp, newIp, cooldownSeconds, nextAllowedAt }. On 503 BACKEND_UNAVAILABLE, do not ` +
-    `immediately retry: check the current IP on a fresh connection first. id comes from list_proxies.`,
+    `(${SCOPE_NOTE}). Eligible active mobile-4g lines only: Multi-SIM (mobile-multisim) and VPN lines answer ` +
+    `409 ROTATION_MANAGED, inactive/unprovisioned/on-hold mobile-4g lines answer 409 CONFLICT, and non-mobile ` +
+    `proxies answer 400 INVALID_PARAM. Nothing is charged. Answers { rotated: true, previousIp, newIp, ` +
+    `cooldownSeconds, nextAllowedAt } (previousIp, newIp, and nextAllowedAt may be null even when rotated is ` +
+    `true). On 503 BACKEND_UNAVAILABLE or 502 BACKEND_BAD_RESPONSE, do not immediately retry: check the current ` +
+    `IP on a fresh connection first. id comes from list_proxies.`,
   method: 'POST',
   safety: {
     kind: 'disruptive',

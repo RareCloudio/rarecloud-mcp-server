@@ -224,6 +224,24 @@ test('rotate_proxy: appends Retry-After seconds on 429 RATE_LIMITED error', asyn
   );
 });
 
+test('rotate_proxy: does not append Retry-After suffix on 503 BACKEND_UNAVAILABLE (unconfirmed rotation)', async () => {
+  const { client } = fakeClient(() => {
+    throw new APIError(
+      {
+        code: 'BACKEND_UNAVAILABLE',
+        message: 'Could not confirm the IP change right now. Check your current IP on a new connection before trying again.',
+      },
+      { status: 503, retryAfterSeconds: 30 },
+    );
+  });
+  const result = await rotateProxy.handler(client, { id: PX, confirm: true });
+  assert.equal(result.isError, true);
+  assert.equal(
+    textOf(result),
+    'Error: [BACKEND_UNAVAILABLE] Could not confirm the IP change right now. Check your current IP on a new connection before trying again.',
+  );
+});
+
 test('rotate_proxy: refuses with NO request without confirm:true', async () => {
   const { client, calls } = fakeClient();
   const result = await rotateProxy.handler(client, { id: PX });
