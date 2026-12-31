@@ -196,10 +196,32 @@ test('rotate_proxy: closed schema, confirm required, no idempotency_key, service
 });
 
 test('rotate_proxy: POSTs to /v1/proxies/{id}/rotate with no body and no Idempotency-Key when confirmed', async () => {
-  const { client, calls } = fakeClient(() => ({ rotated: true }));
+  const payload = {
+    rotated: true,
+    previousIp: '198.51.100.10',
+    newIp: '198.51.100.42',
+    cooldownSeconds: 60,
+    nextAllowedAt: '2026-12-31T16:00:00.000Z',
+  };
+  const { client, calls } = fakeClient(() => payload);
   const result = await rotateProxy.handler(client, { id: PX, confirm: true });
-  assert.deepEqual(JSON.parse(textOf(result)), { rotated: true });
+  assert.deepEqual(JSON.parse(textOf(result)), payload);
   assert.deepEqual(calls, [{ method: 'POST', path: `/v1/proxies/${PX}/rotate`, body: undefined, idempotent: false }]);
+});
+
+test('rotate_proxy: appends Retry-After seconds on 429 RATE_LIMITED error', async () => {
+  const { client } = fakeClient(() => {
+    throw new APIError(
+      { code: 'RATE_LIMITED', message: 'Cooldown active. Please wait before rotating again.' },
+      { status: 429, retryAfterSeconds: 45 },
+    );
+  });
+  const result = await rotateProxy.handler(client, { id: PX, confirm: true });
+  assert.equal(result.isError, true);
+  assert.equal(
+    textOf(result),
+    'Error: [RATE_LIMITED] Cooldown active. Please wait before rotating again. Retry after 45s.',
+  );
 });
 
 test('rotate_proxy: refuses with NO request without confirm:true', async () => {

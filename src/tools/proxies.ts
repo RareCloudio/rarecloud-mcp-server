@@ -109,16 +109,18 @@ export const getProxyList = readTool({
   description:
     'List the live proxy endpoints and credentials (ip, port, username, password) for an active proxy service: ' +
     'direct endpoints for ISP Proxies Global (isp-global) and legacy US ISP (residential-isp) plans, and live ' +
-    'mobile endpoints plus optional branded statusUrl (current IP check link) on 4G and Multi-SIM mobile lines ' +
-    '(legacy rotationUrl retires on 2026-12-10 10:00 UTC; use get_proxy_ip_schedule and set_proxy_ip_schedule ' +
-    'instead). Legacy mobile VPN (mobile-vpn) lines connect via their VPN config file (download with ' +
-    'get_proxy_vpn_config) rather than host:port, so get_proxy_list returns only statusUrl (or legacy rotationUrl ' +
-    'before cutover) and may return an empty list when neither is present. For Residential Proxies Global ' +
-    '(residential-global), use get_residential_global_credentials instead. For a legacy GB Residential bucket the ' +
-    'endpoints live under its proxy-requests instead (use list_proxy_requests + get_proxy_request_list). ' +
-    'The id comes from list_proxies.',
+    'mobile endpoints on 4G and Multi-SIM mobile lines. Eligible active 4G mobile (mobile-4g) lines also include ' +
+    'a private branded rotationUrl (GET this link for instant on-demand IP rotation, 60-second minimum cooldown ' +
+    'per line; treat it like a password because anyone holding it can trigger a rotation and regenerating proxy ' +
+    'credentials does not revoke it) alongside optional branded statusUrl (current IP check link). Multi-SIM ' +
+    '(mobile-multisim) lines rotate automatically from a pool and never include rotationUrl. Legacy mobile VPN ' +
+    '(mobile-vpn) lines connect via their VPN config file (download with get_proxy_vpn_config) rather than ' +
+    'host:port, so get_proxy_list returns only statusUrl (if present) and may return an empty list. For ' +
+    'Residential Proxies Global (residential-global), use get_residential_global_credentials instead. For a ' +
+    'legacy GB Residential bucket the endpoints live under its proxy-requests instead (use list_proxy_requests + ' +
+    'get_proxy_request_list). The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
-  returnsSecret: 'the proxy endpoints with their usernames and passwords',
+  returnsSecret: 'the proxy endpoints with their usernames, passwords, and any private rotationUrl bearer links',
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/proxy-list`,
 });
 
@@ -235,9 +237,9 @@ export const listProxyReplacementLocations = readTool({
 export const getProxyAutoRotation = readTool({
   name: 'get_proxy_auto_rotation',
   description:
-    'Deprecated (retires on 2026-12-10 10:00 UTC and returns 409 ROTATION_MANAGED after cutover): use ' +
-    'get_proxy_ip_schedule instead. Reads the legacy interval auto-rotation settings (enabled and intervalMinutes) ' +
-    'of a mobile proxy line until cutover. Mobile proxy lines only; other kinds return an error. The id comes from list_proxies.',
+    'Deprecated (retired on 2026-12-10 10:00 UTC; returns 409 ROTATION_MANAGED): use ' +
+    'get_proxy_ip_schedule instead (or rotate_proxy for instant on-demand IP rotation on eligible 4G lines). ' +
+    'Legacy interval auto-rotation settings of a mobile proxy line. The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/auto-rotation`,
 });
@@ -248,10 +250,11 @@ export const getProxyIpSchedule = readTool({
     'Get a mobile proxy line\'s IP change schedule: mode ("managed" default/recommended, or "times" for exact ' +
     'daily change times), enabled (whether a custom daily schedule is active or paused), timeZone (IANA name, or ' +
     'null when no schedule is saved), batches ([{id, name}]), times ([{time, batch}]), lastChange / lastChangeBatch, ' +
-    'and nextChange / nextChangeBatch. 4G mobile (mobile-4g) and legacy mobile VPN (mobile-vpn) lines only; ' +
-    'Multi-SIM (mobile-multisim) rotates automatically from a pool and answers 409 CONFLICT, an unprovisioned ' +
-    'mobile line also answers 409 CONFLICT, and non-mobile proxies answer 400 INVALID_PARAM. ' +
-    'Read-only; update it with set_proxy_ip_schedule. The id comes from list_proxies.',
+    'and nextChange / nextChangeBatch. Instant on-demand IP rotation (rotate_proxy or the private rotationUrl from ' +
+    'get_proxy_list) works alongside both modes on eligible active 4G mobile lines. 4G mobile (mobile-4g) and legacy ' +
+    'mobile VPN (mobile-vpn) lines only; Multi-SIM (mobile-multisim) rotates automatically from a pool and answers ' +
+    '409 CONFLICT, an unprovisioned mobile line also answers 409 CONFLICT, and non-mobile proxies answer 400 ' +
+    'INVALID_PARAM. Read-only; update it with set_proxy_ip_schedule. The id comes from list_proxies.',
   inputSchema: proxyIdSchema,
   buildPath: (args) => `/v1/proxies/${encodeSegment(args.id, 'id')}/ip-schedule`,
 });

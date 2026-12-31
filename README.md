@@ -132,7 +132,7 @@ Exposes **259 tools** wrapping the RareCloud REST API: **133 read tools** (inspe
 | Proxies | `list_proxies` | Proxy services across all kinds (`isp-global`, `residential-global`, `residential-isp`, `residential-gb`, `mobile-4g`, `mobile-vpn`, `mobile-multisim`): id, kind, status, quantity, location, expiry, auto-renew, tags, `apiAccess`; optional `tag` filter |
 | | `get_proxy_catalog` | Legacy residential proxy catalog (US ISP + legacy GB Residential only); see `get_isp_global_catalog`, `get_residential_global_catalog`, and `get_mobile_proxy_prices` for newer products |
 | | `get_proxy` | One proxy service: kind, status, quantity, location, expiry / renewal, tags, `apiAccess`, `endpoint`, `ips`, `residentialGlobal`, `closedReason` |
-| | `get_proxy_list` | Live proxy endpoints + credentials for ISP Proxies Global, legacy US ISP, and mobile lines (plus optional branded `statusUrl` on mobile), **live secret** |
+| | `get_proxy_list` | Live proxy endpoints + credentials for ISP Proxies Global, legacy US ISP, and mobile lines (plus private branded `rotationUrl` for instant 4G IP rotation and optional branded `statusUrl`), **live secret** |
 | | `get_proxy_auth` | Auth settings for a proxy service: method, credentials, IP whitelist, **live secret** |
 | | `list_gb_residential_countries` | Countries selectable when creating a legacy GB Residential proxy-request |
 | | `list_gb_rotation_intervals` | Rotation intervals selectable for a legacy GB Residential proxy-request |
@@ -160,8 +160,8 @@ Exposes **259 tools** wrapping the RareCloud REST API: **133 read tools** (inspe
 | | `get_mobile_proxy_prices` | Per-kind / location monthly and 1-day test (`test24h`) mobile proxy prices in account currency |
 | | `get_proxy_vpn_config` | Plain-text OpenVPN (`.ovpn`) or WireGuard (`.conf`) config file for a legacy `mobile-vpn` line, **live secret** |
 | | `list_proxy_tags` | Distinct proxy tags across the account with usage counts |
-| | `get_proxy_auto_rotation` | Deprecated (retires 2026-12-10 10:00 UTC): legacy interval auto-rotation settings of a mobile line; use `get_proxy_ip_schedule` |
-| | `get_proxy_ip_schedule` | Mobile 4G / VPN IP change schedule: `managed` vs daily `times`, pause state, IANA `timeZone`, account `batches`, `lastChange` / `nextChange` |
+| | `get_proxy_auto_rotation` | Deprecated (retired 2026-12-10 10:00 UTC): legacy interval auto-rotation settings of a mobile line; use `get_proxy_ip_schedule` |
+| | `get_proxy_ip_schedule` | Mobile 4G / VPN IP change schedule: `managed` vs daily `times`, pause state, IANA `timeZone`, account `batches`, `lastChange` / `nextChange` (works alongside `rotate_proxy`) |
 | AI Sandboxes | `list_sandboxes` | Sandboxes: id, name, status, template, image, labels, env names (never values), run mode, expiry |
 | | `get_sandbox` | One sandbox: status (and why it is pending), image, labels, env names, run mode, `expiresAt` |
 | | `list_sandbox_templates` | Templates (python / node / base): default size, image, price per hour in EUR and USD |
@@ -297,9 +297,9 @@ The **Safety** column is each tool's kind (see [Safety model](#safety-model)). *
 | | `set_proxy_auto_top_up` | **spends** | Configure automatic Add GB top-ups on a Residential Proxies Global plan |
 | | `create_proxy_preset` | plain | Save a reusable endpoint builder preset on a Residential Proxies Global plan (max 25) |
 | | `delete_proxy_preset` | **destructive** | Delete a saved endpoint builder preset from a Residential Proxies Global plan |
-| | `set_proxy_auto_rotation` | **disruptive** | Deprecated (retires 2026-12-10 10:00 UTC): legacy mobile interval auto-rotation; use `set_proxy_ip_schedule` |
-| | `rotate_proxy` | **disruptive** | Deprecated (retires 2026-12-10 10:00 UTC): legacy on-demand mobile rotation; use `set_proxy_ip_schedule` (or Multi-SIM) |
-| | `set_proxy_ip_schedule` | **disruptive** | Switch a mobile 4G / VPN line between `managed` IP changes and up to 24 daily `times` with named account `batches` (or pause with `enabled:false`) |
+| | `set_proxy_auto_rotation` | **disruptive** | Deprecated (retired 2026-12-10 10:00 UTC): legacy mobile interval auto-rotation; use `set_proxy_ip_schedule` |
+| | `rotate_proxy` | **disruptive** | Trigger instant on-demand IP rotation on an eligible active 4G mobile line (60s cooldown; only new connections switch to the fresh IP; works alongside `set_proxy_ip_schedule`) |
+| | `set_proxy_ip_schedule` | **disruptive** | Switch a mobile 4G / VPN line between `managed` IP changes and up to 24 daily `times` with named account `batches` (or pause with `enabled:false`; works alongside `rotate_proxy`) |
 | AI Sandboxes | `create_sandbox` | **spends** | Create a sandbox from a template or image, at a size (`size`) or a custom shape (`vcpu` + `ramGb`), with lifetime, name, env, labels, network switch and optional run mode (billed per second; env values never returned; an unavailable size answers `size_unavailable`, see `list_sandbox_sizes`) |
 | | `delete_sandbox` | **destructive** | Terminate a sandbox and delete everything in it |
 | | `run_sandbox_code` | plain | Run a Python or Node snippet in a sandbox; returns stdout, stderr, exit code |

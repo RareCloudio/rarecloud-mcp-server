@@ -2,6 +2,19 @@
 
 All notable changes to `@rarecloudio/mcp-server` are recorded here.
 
+## 0.12.1 (2026-12-31)
+
+Totals unchanged: **259 tools** (133 reads, 126 writes: 97 gated, 29 plain), 53 take `idempotency_key`. No tool was added, renamed, or removed.
+
+### Updated: 4G mobile instant on-demand IP rotation & private `rotationUrl`
+
+- `rotate_proxy` (`POST /v1/proxies/{id}/rotate`) is active again for eligible active 4G mobile (`mobile-4g`) lines alongside Managed Rotation and daily IP schedules (`get_proxy_ip_schedule` / `set_proxy_ip_schedule`):
+  - Removed the stale 2026-12-10 deprecation notice and corrected connection semantics (only new connections switch to the fresh IP; existing open connections keep their current route until closed).
+  - Documented the 60-second minimum per-line cooldown, up to ~40s call duration, full `{ rotated, previousIp, newIp, cooldownSeconds, nextAllowedAt }` response shape, `409 ROTATION_MANAGED` on Multi-SIM / ineligible lines, and `503 BACKEND_UNAVAILABLE` check-before-retry guidance.
+  - Surfaced `Retry-After` seconds cleanly on `429 RATE_LIMITED` errors (`Retry after <N>s.`).
+- `get_proxy_list` (`GET /v1/proxies/{id}/proxy-list`) now documents the live private branded `rotationUrl` returned on eligible active 4G mobile lines (60-second cooldown, treat like a password because regenerating proxy credentials does not revoke it) alongside optional branded `statusUrl`, and includes `rotationUrl` in its secret-handling warning.
+- `get_proxy_ip_schedule` and `set_proxy_ip_schedule` note that instant on-demand rotation (`rotate_proxy` or `rotationUrl`) works alongside both `"managed"` and `"times"` modes. Legacy interval `get_proxy_auto_rotation` / `set_proxy_auto_rotation` remain deprecated/retired.
+
 ## 0.12.0 (2026-12-20)
 
 Totals: **259 tools** (was 231): **133 reads** (+18), **126 writes** (+10: **97 gated**, 29 plain), 53 take `idempotency_key` (54 mirrored covered POST routes). No tool was renamed or removed.

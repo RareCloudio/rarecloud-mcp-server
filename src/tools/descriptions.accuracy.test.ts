@@ -114,9 +114,18 @@ const MUST_SAY: Array<[string, RegExp]> = [
   ['set_proxy_ip_schedule', /including when pausing with enabled:false/],
   ['get_proxy_auto_rotation', /Deprecated.*2026-12-10 10:00 UTC.*get_proxy_ip_schedule/],
   ['set_proxy_auto_rotation', /Deprecated.*2026-12-10 10:00 UTC.*set_proxy_ip_schedule/],
-  ['rotate_proxy', /Deprecated.*2026-12-10 10:00 UTC.*set_proxy_ip_schedule/],
+  ['rotate_proxy', /instant on-demand IP rotation/i],
+  ['rotate_proxy', /60-second minimum cooldown/],
+  ['rotate_proxy', /Only new connections switch to the fresh IP/],
+  ['rotate_proxy', /previousIp.*newIp.*cooldownSeconds.*nextAllowedAt/],
+  ['rotate_proxy', /409 ROTATION_MANAGED/],
+  ['rotate_proxy', /503 BACKEND_UNAVAILABLE/],
+  ['get_proxy_list', /rotationUrl/],
+  ['get_proxy_list', /60-second minimum cooldown/],
   ['get_proxy_list', /statusUrl/],
   ['get_proxy_list', /VPN config file/],
+  ['get_proxy_ip_schedule', /rotate_proxy/],
+  ['set_proxy_ip_schedule', /rotate_proxy/],
 ];
 
 const MUST_NOT_SAY: Array<[string, RegExp]> = [
@@ -151,6 +160,11 @@ const MUST_NOT_SAY: Array<[string, RegExp]> = [
   ['list_services', /Virtualizor|WHMCS/],
   ['order_proxy', /Mobile lines cannot be ordered/],
   ['get_isp_global_catalog', /bulk period discounts/],
+  ['rotate_proxy', /Deprecated/i],
+  ['rotate_proxy', /2026-12-10/],
+  ['rotate_proxy', /open connections drop/i],
+  ['get_proxy_list', /legacy rotationUrl retires/i],
+  ['get_proxy_list', /2026-12-10/],
 ];
 
 test('descriptions: say what the API does', () => {
