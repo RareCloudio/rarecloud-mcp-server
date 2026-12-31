@@ -48,6 +48,7 @@
 // zod validation error text.
 
 import { z } from 'zod';
+import { type APIError } from '../client.js';
 import { type ToolDefinition } from './types.js';
 import { writeTool, encodeSegment } from './factories.js';
 
@@ -685,10 +686,10 @@ export const deleteProxyRequest: ToolDefinition = writeTool({
 export const setProxyAutoRotation: ToolDefinition = writeTool({
   name: 'set_proxy_auto_rotation',
   description:
-    `Deprecated (retires on 2026-12-10 10:00 UTC and returns 409 ROTATION_MANAGED after cutover): use ` +
-    `set_proxy_ip_schedule instead. Turns a mobile proxy line's legacy interval auto-rotation on or off until ` +
-    `cutover. Requires scope services:write (${SCOPE_NOTE}). Mobile proxy lines only (mobile-4g, mobile-vpn, ` +
-    `mobile-multisim). Both enabled and intervalMinutes (5 to 1440) are required, also when turning it off. ` +
+    `Deprecated (retired on 2026-12-10 10:00 UTC; returns 409 ROTATION_MANAGED): use ` +
+    `set_proxy_ip_schedule instead (or rotate_proxy for instant on-demand IP rotation on eligible 4G lines). ` +
+    `Legacy interval auto-rotation toggle for a mobile proxy line. Requires scope services:write (${SCOPE_NOTE}). ` +
+    `Both enabled and intervalMinutes (5 to 1440) are required, also when turning it off. ` +
     `See the current settings with get_proxy_auto_rotation. id comes from list_proxies.`,
   method: 'PUT',
   safety: {
@@ -722,35 +723,48 @@ export const setProxyAutoRotation: ToolDefinition = writeTool({
 });
 
 // --- rotate_proxy (POST /v1/proxies/{id}/rotate, disruptive) ---------------
-// Mobile only. No body. The API exempts this route from Idempotency-Key (it
-// creates and charges nothing), so no idempotency_key.
+// Eligible active 4G mobile lines only. No body. The API exempts this route
+// from Idempotency-Key (it creates and charges nothing), so no idempotency_key.
+
+const describeRotateError = (e: APIError): string =>
+  e.code === 'RATE_LIMITED' && e.retryAfterSeconds !== undefined
+    ? `${e.message} Retry after ${e.retryAfterSeconds}s.`
+    : e.message;
 
 export const rotateProxy: ToolDefinition = writeTool({
   name: 'rotate_proxy',
   description:
-    `Deprecated (retires on 2026-12-10 10:00 UTC and returns 409 ROTATION_MANAGED after cutover): use ` +
-    `set_proxy_ip_schedule instead (or Multi-SIM for constant IP changes). Rotates the exit IP of a mobile ` +
-    `proxy line now until cutover. Requires scope services:write (${SCOPE_NOTE}). Mobile proxy lines only ` +
-    `(mobile-4g, mobile-vpn, mobile-multisim); ISP and GB Residential services return an error. Nothing is ` +
-    `charged. Answers { rotated: true } once the rotation has started. id comes from list_proxies.`,
+    `Trigger an instant on-demand IP rotation on an eligible active 4G mobile proxy line (mobile-4g). Works ` +
+    `alongside Managed Rotation and daily schedules configured via get_proxy_ip_schedule / ` +
+    `set_proxy_ip_schedule. Enforces a 60-second minimum cooldown per line plus per-line, per-account, and ` +
+    `platform rate limits (answers 429 RATE_LIMITED with Retry-After; do not call in parallel for the same ` +
+    `line). A single call may take up to ~40 seconds (or longer under load). Only new connections switch to the ` +
+    `fresh IP; existing open connections keep their current route until closed. Requires scope services:write ` +
+    `(${SCOPE_NOTE}). Eligible active mobile-4g lines only: Multi-SIM (mobile-multisim) and VPN lines answer ` +
+    `409 ROTATION_MANAGED, inactive/unprovisioned/on-hold mobile-4g lines answer 409 CONFLICT, and non-mobile ` +
+    `proxies answer 400 INVALID_PARAM. Nothing is charged. Answers { rotated: true, previousIp, newIp, ` +
+    `cooldownSeconds, nextAllowedAt } (previousIp, newIp, and nextAllowedAt may be null even when rotated is ` +
+    `true). On 503 BACKEND_UNAVAILABLE or 502 BACKEND_BAD_RESPONSE, do not immediately retry: check the current ` +
+    `IP on a fresh connection first. id comes from list_proxies.`,
   method: 'POST',
   safety: {
     kind: 'disruptive',
-    reason: "changes the line's exit IP at once; open connections drop and clients pinned to the old IP lose it",
+    reason: "changes the line's exit IP for new connections immediately (60-second cooldown); existing open connections keep their current route until closed",
   },
   input: z.object({ id: z.string().min(1) }).strict(),
   inputSchema: {
     type: 'object',
-    properties: { id: { type: 'string', minLength: 1, description: 'Mobile proxy service id from list_proxies.' } },
+    properties: { id: { type: 'string', minLength: 1, description: 'Mobile 4G proxy service id from list_proxies.' } },
     required: ['id'],
     additionalProperties: false,
   },
   buildPath: (a) => `/v1/proxies/${encodeSegment(a.id, 'id')}/rotate`,
+  describeApiError: describeRotateError,
 });
 
 // --- set_proxy_ip_schedule (PUT /v1/proxies/{id}/ip-schedule, disruptive) ---
-// Replaces legacy on-demand rotation and interval auto-rotation for 4G mobile
-// (mobile-4g) and legacy mobile VPN (mobile-vpn) lines. Multi-SIM lines answer
+// Replaces legacy interval auto-rotation and works alongside instant on-demand
+// rotation (rotate_proxy) on 4G mobile (mobile-4g) lines. Multi-SIM lines answer
 // 409 CONFLICT (pool-managed automatically). Validation mirrors the API route's
 // managedRotation.ts (canonical IANA timeZone, 1..24 unique batches, 1..24
 // daily HH:MM times spaced >= 30 minutes apart around the 24-hour clock
@@ -877,6 +891,8 @@ export const setProxyIpSchedule: ToolDefinition = writeTool({
     `into named account batches in an IANA timeZone). mode "times" replaces the whole saved schedule: read it with ` +
     `get_proxy_ip_schedule first and send every batch and time to keep, including when pausing with enabled:false. ` +
     `At each scheduled time the IP switches within a minute (start the next batch of accounts 2 minutes later). ` +
+    `Instant on-demand rotation (rotate_proxy or the private rotationUrl from get_proxy_list) still works anytime ` +
+    `in both modes on eligible active 4G mobile lines. ` +
     `Requires scope services:write (${SCOPE_NOTE}). 4G mobile (mobile-4g) and legacy mobile VPN (mobile-vpn) lines ` +
     `only; Multi-SIM (mobile-multisim) rotates automatically from a pool and returns 409 CONFLICT. Inspect the ` +
     `current schedule with get_proxy_ip_schedule. id comes from list_proxies.`,
